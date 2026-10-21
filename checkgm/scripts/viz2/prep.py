@@ -311,6 +311,33 @@ for layer, fids, blk in (("taxonomy_family", [_byname[n] for n in _picked if n i
                           "side": _side_of.get(nm) or _ko_side.get(fid, "lost")})
 f3r = pd.DataFrame(_rows)
 f3r.to_csv(f"{OUT}/f3_range_cdi.csv", index=False)
+
+# The breakdown behind the selected rows: every assessed feature of every sample, so that the few rows drawn are read
+# against the whole. Shares per sample, then averaged over samples (as the population analysis does), over features
+# assessed plus features expected but absent. The expectation is the same breakdown in reference adults scored out of
+# sample (s12, leave-one-out), excluding this study and the Hadza study, whose population shift is the subject of Fig. 4.
+def _shares(d):
+    tot = d.n_assessed + d.n_missing
+    return pd.DataFrame({"below": d.n_low_raw / tot, "above": d.n_high_raw / tot, "absent": d.n_missing / tot,
+                         "within": (d.n_assessed - d.n_low_raw - d.n_high_raw) / tot, "n_features": tot})
+_bs = pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}_summaries.parquet")
+_bs = _bs[_bs.analysis_id.map(inv2.is_primary_analysis).astype(bool)].copy()
+_bs["group"] = _bs.analysis_id.map(inv2.cur_Health_status_group).map(
+    {"Diseased": "C. difficile patients", "Healthy": "controls", "Control": "controls"})
+_bs = _bs[_bs.group.notna()]
+_rs = set(SA.loc[SA.group == "Other baseline studies", "sample"])
+_ref = pd.read_parquet(f"{P}/work/s12/A/oos_summaries.parquet")
+_ref = _ref[_ref["sample"].isin(_rs) & (_ref["sample"].map(mA.study) != EC.STUDY)].copy()
+_ref["group"] = "reference adults"
+_bk = []
+for layer, blk in (("taxonomy_family", "bacterial families"), ("ko_eggnog", "gene families")):
+    for g, d in pd.concat([_bs[_bs.layer == layer][["group", "n_assessed", "n_low_raw", "n_high_raw", "n_missing"]],
+                           _ref[_ref.layer == layer][["group", "n_assessed", "n_low_raw", "n_high_raw", "n_missing"]]]).groupby("group"):
+        sh = _shares(d)
+        for c in ["below", "above", "absent", "within"]:
+            _bk.append({"block": blk, "group": g, "call": c, "share": sh[c].mean(), "n_samples": len(d),
+                        "n_features_median": sh.n_features.median()})
+pd.DataFrame(_bk).to_csv(f"{OUT}/f3_breakdown_cdi.csv", index=False)
 print(f"f3 report view: {f3r['name'].nunique()} features, {f3r['sample'].nunique()} samples, "
       f"{f3r.groupby('block')['name'].nunique().to_dict()}")
 
@@ -358,4 +385,106 @@ _A["sig"] = (_A.q <= 0.05) & (_A["shift"].abs() >= 10)
 # would put a different number beside the same name.
 _A[["block", "name", "study", "median_pct_case", "median_pct_control", "shift", "sig", "n_studies", "median_shift"]] \
   .to_csv(f"{OUT}/f3_range_crc.csv", index=False)
+
+# The colorectal rows drawn the way the C. difficile rows are: every sample of the nine cohorts against the band, and the
+# share of patients and of controls in each call. The cohorts are case/control studies outside the reference pool, so
+# s12 scored them against the full baseline, which never contained them. A sample with no row for a feature has it
+# neither detected nor expected, and is kept in the denominator (as the "not detected" segment).
+_mB = pd.read_parquet(f"{P}/work/s12/B/meta.parquet")
+_crc_st = sorted(_A.study.unique())
+_mB = _mB[(_mB.role == "case_control") & _mB.study.isin(_crc_st)].copy()
+_mB["group"] = np.where(_mB.is_healthy, "controls", "CRC patients")
+_fx = _A.drop_duplicates(["layer", "feature_id"])[["block", "name", "layer", "feature_id"]]
+import pyarrow.dataset as _ds
+_tab = _ds.dataset(f"{P}/work/s12/B/oos_scores.parquet").to_table(
+    columns=["sample", "layer", "feature_id", "percentile", "call"],
+    filter=_ds.field("sample").isin(list(_mB["sample"])) & _ds.field("feature_id").isin(list(_fx.feature_id.astype(str)))).to_pandas()
+_tab["feature_id"] = _tab.feature_id.astype(str)
+_tab = _tab.merge(_fx.assign(feature_id=_fx.feature_id.astype(str)), on=["layer", "feature_id"])
+_tab = _tab.merge(_mB[["sample", "study", "group"]], on="sample")
+_tab.rename(columns={"percentile": "pct"})[["block", "name", "sample", "study", "group", "pct", "call"]] \
+    .to_csv(f"{OUT}/f3_range_crc_samples.csv", index=False)
+_mB[["sample", "study", "group"]].to_csv(f"{OUT}/f3_crc_samples_meta.csv", index=False)
+# and the all-feature breakdown for the same cohorts, against reference adults scored leave-one-study-out
+_sB = pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet")
+_mall = pd.read_parquet(f"{P}/work/s12/B/meta.parquet").set_index("sample")
+_bk2 = []
+for layer, blk in (("taxonomy_family", "bacterial families"), ("pathway_humann", "pathways")):
+    L_ = _sB[_sB.layer == layer]
+    for g, ids in (("CRC patients", _mB.loc[_mB.group == "CRC patients", "sample"]), ("controls", _mB.loc[_mB.group == "controls", "sample"]),
+                   ("reference adults", _mall.index[_mall.role == "reference_pool"])):
+        d = L_[L_["sample"].isin(set(ids))]
+        sh = _shares(d)
+        for c in ["below", "above", "absent", "within"]:
+            _bk2.append({"block": blk, "group": g, "call": c, "share": sh[c].mean(), "n_samples": len(d),
+                         "n_features_median": sh.n_features.median()})
+pd.DataFrame(_bk2).to_csv(f"{OUT}/f3_breakdown_crc.csv", index=False)
+print("crc samples:", _tab.groupby("group")["sample"].nunique().to_dict(), "features:", _tab.name.nunique())
 print(f"f3 crc view: {_A.groupby('block')['name'].nunique().to_dict()}, {_A.study.nunique()} cohorts")
+
+# ---- Fig 3d: the two per-sample summaries checkGM reports, in the same two diseases, out of sample only.
+# Deviation score: every sample's score comes from a model that never saw its study. Assembly: the s8 leave-one-study-out
+# L1 run (results/s8/loso_predictions_l1.parquet, feature_set reference_relative). Read: the percentile-only model of
+# s16 refitted fold by fold by scripts/s16_loso_predictions_B.py (results/s16/loso_predictions_B_pct.parquet; its
+# per-study AUROCs reproduce health_score_B_rawcmp.tsv to within liblinear's seed noise). Fraction outside: genus for the
+# assembly pipeline and species for the read pipeline, the layers the benchmark (f3_auroc.csv) scores it on. Samples are
+# the benchmark's, so the AUROCs here are the benchmark's per-study values: C. difficile is one study, colorectal cancer
+# the mean of the nine per-cohort AUROCs. Reference adults carry the fraction outside only (their expectation, ~5 % by
+# construction); no case/control model has a leave-their-study-out score for them.
+_PA = _pa[_pa.study == EC.STUDY].set_index("analysis_id")
+_sg8 = pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}_summaries.parquet").query("layer == 'taxonomy_genus'") \
+         .drop_duplicates("analysis_id").set_index("analysis_id").frac_outside_raw
+_R16 = pd.read_parquet(f"{P}/results/s16/loso_predictions_B_pct.parquet")
+_R16 = _R16[_R16.study.isin(_crc_st)].set_index("sample")
+_foB = _fo   # species, work/s12/B/oos_summaries.parquet (above)
+_foA = pd.read_parquet(f"{P}/work/s12/A/oos_summaries.parquet").query("layer == 'taxonomy_genus'").drop_duplicates("sample").set_index("sample").frac_outside_raw
+_grp = {1: "patients", 0: "controls"}
+_m = [pd.DataFrame({"dis": "C. difficile", "metric": "deviation score", "group": _PA.y.map(_grp), "study": EC.STUDY,
+                    "sample": _PA.index, "value": _PA.score}),
+      pd.DataFrame({"dis": "C. difficile", "metric": "fraction outside", "group": _PA.y.map(_grp), "study": EC.STUDY,
+                    "sample": _PA.index, "value": _sg8.reindex(_PA.index).to_numpy()}),
+      pd.DataFrame({"dis": "C. difficile", "metric": "fraction outside", "group": "reference adults", "study": None,
+                    "sample": sorted(_rs - set(mA.index[mA.study == EC.STUDY]))}).assign(value=lambda d: d["sample"].map(_foA)),
+      pd.DataFrame({"dis": "colorectal", "metric": "deviation score", "group": _R16.y.map(_grp), "study": _R16.study,
+                    "sample": _R16.index, "value": _R16.score}),
+      pd.DataFrame({"dis": "colorectal", "metric": "fraction outside", "group": _R16.y.map(_grp), "study": _R16.study,
+                    "sample": _R16.index, "value": _foB.reindex(_R16.index).to_numpy()}),
+      pd.DataFrame({"dis": "colorectal", "metric": "fraction outside", "group": "reference adults", "study": None,
+                    "sample": list(_mall.index[_mall.role == "reference_pool"])}).assign(value=lambda d: d["sample"].map(_foB))]
+f3m = pd.concat(_m, ignore_index=True).dropna(subset=["value"])
+assert _sg8.reindex(_PA.index).notna().all() and len(_PA) == 70
+f3m.to_csv(f"{OUT}/f3_metrics.csv", index=False)
+_au = []
+for (dis, met), d in f3m[f3m.group != "reference adults"].groupby(["dis", "metric"]):
+    per = d.groupby("study").apply(lambda g: roc_auc_score((g.group == "patients").astype(int), g.value))
+    _au.append({"dis": dis, "metric": met, "auroc": per.mean(), "n_studies": len(per)})
+f3ma = pd.DataFrame(_au)
+# the same per-study AUROCs the benchmark plots, where the studies overlap
+_bm = f3[f3.method.isin(["checkGM deviation score", "fraction outside"])]
+_bmA = _bm[(_bm.pipeline.str.startswith("Assembly")) & (_bm.study == EC.STUDY)].set_index("method").auroc
+_bmB = _bm[(_bm.pipeline == "Read pipeline (14 studies)") & _bm.study.isin(_crc_st)].groupby("method").auroc.mean()
+f3ma["auroc_benchmark"] = [(_bmA if r.dis == "C. difficile" else _bmB).get("checkGM deviation score" if r.metric == "deviation score" else r.metric)
+                           for r in f3ma.itertuples()]
+assert (f3ma.auroc - f3ma.auroc_benchmark).abs().max() < 0.005, f3ma
+f3ma.to_csv(f"{OUT}/f3_metrics_auroc.csv", index=False)
+print("f3 metrics:", f3m.groupby(["dis", "metric", "group"]).value.agg(["size", "median"]).round(3).to_dict("index"))
+print(f3ma.round(3).to_string(index=False))
+
+# ---- Fig 5b: the same two summaries for ageing, contrasted within study exactly as s19 contrasts features (18-39 vs 65+
+# reference adults of the six studies with >= 20 of each, scored against a baseline rebuilt without the study). The
+# deviation score is the read model refitted without the sample's own study (s16_loso_predictions_B.py), which is a
+# disease-likeness score: a model of case/control differences, read here on healthy adults of two ages.
+sys.path.insert(0, f"{P}/scripts"); import s19_age_signature as S19
+_ag = S19.cohort()
+_R16a = pd.read_parquet(f"{P}/results/s16/loso_predictions_B_pct.parquet").set_index("sample")
+assert set(_ag.study) <= set(_R16a.study)
+_ag = _ag.assign(**{"deviation score": _ag.sample_key.map(_R16a.score), "fraction outside": _ag.sample_key.map(_foB)})
+assert (_R16a.reindex(_ag.sample_key).study.to_numpy() == _ag.study.to_numpy()).all()   # scored in its own study's fold
+_f6 = []
+for met in ["deviation score", "fraction outside"]:
+    for st, g in _ag.dropna(subset=[met]).groupby("study"):
+        auc = roc_auc_score((g.arm == "old").astype(int), g[met])
+        for arm, h in g.groupby("arm"):
+            _f6.append({"metric": met, "study": st, "arm": arm, "n": len(h), "median": h[met].median(), "auroc_old": auc})
+f6m = pd.DataFrame(_f6); f6m.to_csv(f"{OUT}/f6_metrics.csv", index=False)
+print(f6m.pivot_table(index=["metric", "study"], columns="arm", values=["median", "auroc_old"]).round(3))
