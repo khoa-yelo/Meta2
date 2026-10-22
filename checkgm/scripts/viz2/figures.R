@@ -1222,7 +1222,8 @@ BW <- 122 / 25.4                                                     # Springer 
 F8 <- 8; F7 <- 7.5; F6 <- 7                                          # titles and axis titles, labels, floor (pt)
 IQR_B <- "#C4C4C4"; WBAR_B <- "#E6E6E6"
 SH_B <- c(low = 25, high = 24)
-C4_B <- c(absent = LOW_L, below = LOW, within = WBAR_B, above = HIGH, undetected = "white")
+ABS_B <- "#D4A03A"; ND_B <- "#F1E9D8"                               # expected but absent (a call); not detected, not expected
+C4_B <- c(absent = ABS_B, below = LOW, within = WBAR_B, above = HIGH, undetected = ND_B)
 theme_bicob <- function() theme_checkgm(F8) + theme(
   axis.text = element_text(size = F7, colour = INK2), axis.title = element_text(size = F8, colour = INK),
   legend.text = element_text(size = F7), legend.title = element_text(size = F7, colour = INK2), legend.key.size = unit(8, "pt"),
@@ -1386,7 +1387,7 @@ fig1_bicob <- function() {
     geom_tile(aes(x = 0), width = 0.16, height = 0.78, fill = MED) +
     geom_point(data = filter(r, call == "within"), aes(x = x), shape = 21, fill = WITHIN, colour = "white", size = 2.0, stroke = 0.3) +
     geom_point(data = filter(r, call %in% c("low", "high")), aes(x = x, fill = call, shape = call), colour = "white", size = 2.1, stroke = 0.3) +
-    geom_point(data = filter(r, call == "absent"), aes(x = XL[1] + 1.0), shape = 21, colour = LOW_L, fill = "white", size = 1.8, stroke = 0.8) +
+    geom_point(data = filter(r, call == "absent"), aes(x = XL[1] + 1.0), shape = 21, colour = ABS_B, fill = "white", size = 1.8, stroke = 0.8) +
     geom_text(aes(x = XL[2] + 0.9, label = txt), hjust = 0, size = pt(F6), family = FONT, colour = INK2) +
     geom_text(data = data.frame(layer = factor("taxonomy (family)", levels(r$layer))), inherit.aes = FALSE,
               aes(x = XL[2] + 0.9, y = Inf), label = "percentile", hjust = 0, vjust = -0.6, size = pt(F6), fontface = "bold",
