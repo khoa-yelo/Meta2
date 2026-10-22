@@ -1488,7 +1488,12 @@ cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG ca
   mm <- read_csv(file.path(D, "sel_category_members.csv"), show_col_types = FALSE) %>% filter(comparison == panel)
   stopifnot(nrow(ct) == k)
   YB <- if (above) -0.37 else 0                                       # box centre relative to its row
-  ct <- mutate(ct, lab = sprintf("%s (n = %d)", category, n), yy = k + 1 - rank, yb = yy + YB)
+  # KEGG names shortened where they would widen the label column (the caption gives the full name)
+  SC <- c("Biosynthesis of other secondary metabolites" = "Other secondary metabolites",
+          "Metabolism of terpenoids and polyketides" = "Terpenoids and polyketides",
+          "Glycan biosynthesis and metabolism" = "Glycan metabolism")
+  ct <- mutate(ct, lab = sprintf("%s (n = %d)", ifelse(category %in% names(SC), SC[category], category), n),
+               yy = k + 1 - rank, yb = yy + YB)
   # judged against the comparison's other gene families (dashed line = median of all eligible KOs, prep_select.py):
   # coloured by direction where the competitive test holds (BH q < 0.05), grey otherwise; the triangle gives direction
   ref <- unique(ct$overall_median); stopifnot(length(ref) == 1)
