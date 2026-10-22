@@ -1724,30 +1724,27 @@ fig5_bicob <- function() {
           legend.position = "top", legend.justification = c(1, 1), legend.margin = margin(0, 0, 0, 0),
           legend.box.spacing = unit(2, "pt"), legend.text = element_text(size = F7, margin = margin(l = 2, r = 5)),
           plot.margin = margin(2, 6, 2, 14))
-  cc <- read_csv(file.path(D, "f5_countries.csv"), show_col_types = FALSE) %>%
-    mutate(layer = factor(layer, c("family", "genus", "species")), rep = replicates == "all three layers",
-           country = recode(country, MDG = "Madagascar", MNG = "Mongolia", IND = "India", KAZ = "Kazakhstan", JPN = "Japan",
+  # family level only: one dot per country, and for countries with several studies the span of their study means,
+  # the protocol yardstick the country differences are read against
+  cc <- read_csv(file.path(D, "f5_countries.csv"), show_col_types = FALSE) %>% filter(layer == "family") %>%
+    mutate(country = recode(country, MDG = "Madagascar", MNG = "Mongolia", IND = "India", KAZ = "Kazakhstan", JPN = "Japan",
                             IRL = "Ireland", FJI = "Fiji", SWE = "Sweden", ESP = "Spain", ISR = "Israel", FRA = "France",
                             CHN = "China", NLD = "Netherlands", DNK = "Denmark", DEU = "Germany", GBR = "UK", USA = "USA"))
-  ord <- cc %>% filter(layer == "family") %>% arrange(pct) %>% pull(country)
+  stopifnot(nrow(cc) == 17)
+  ord <- cc %>% arrange(pct) %>% pull(country)
   cc <- mutate(cc, country = factor(country, ord))
-  spans <- cc %>% filter(layer == "family", studies >= 2) %>% distinct(country, study_lo, study_hi)
+  spans <- filter(cc, studies >= 2)
   cl <- ggplot(cc, aes(x = country)) +
     annotate("segment", y = 5, yend = 5, x = -Inf, xend = Inf, colour = MUTED, linewidth = 0.35, linetype = "22") +
-    geom_segment(data = spans, aes(y = study_lo, yend = study_hi, x = country, xend = country), colour = AXIS, linewidth = 1.1,
+    geom_segment(data = spans, aes(y = study_lo, yend = study_hi, x = country, xend = country), colour = GREY_L, linewidth = 1.6,
                  lineend = "round", inherit.aes = FALSE) +
-    geom_point(aes(y = pct, shape = layer, colour = ifelse(rep, INK, MUTED), size = rep), stroke = 0.5, fill = "white") +
-    scale_colour_identity() + scale_size_manual(values = c(`TRUE` = 1.5, `FALSE` = 1.1), guide = "none") +
-    scale_shape_manual(values = c(family = 16, genus = 1, species = 4), name = NULL) +
+    geom_point(aes(y = pct), colour = INK, size = 1.5) +
     scale_x_discrete(limits = ord) +
-    # the unit on the labels: a y title would run into the tag in this short panel
+    # the unit on the labels and the quantity in a title: a y title would run into the tag in this short panel
     scale_y_continuous(NULL, labels = function(x) paste0(x, "%"), breaks = c(0, 5, 10), limits = c(0, 11.2), expand = expansion(0)) +
-    labs(x = NULL, tag = "b") + TAG_IN +
-    guides(shape = guide_legend(override.aes = list(size = 1.5, colour = INK), direction = "horizontal")) +
-    # the key in one line above the panel: every region inside it holds a country's point somewhere
-    theme(panel.grid.major.x = element_blank(), legend.position = "top", legend.justification = c(1, 1),
-          legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(2, "pt"), legend.key.height = unit(8, "pt"),
-          legend.text = element_text(size = F7, margin = margin(l = 1, r = 5)),
+    labs(x = NULL, tag = "b", title = "fraction of families outside, per country") + TAG_IN +
+    theme(panel.grid.major.x = element_blank(), plot.title.position = "plot",
+          plot.title = element_text(size = F7, colour = INK, face = "plain", hjust = 0, margin = margin(0, 0, 3, 13)),
           axis.text.x = element_text(colour = INK, size = F6, angle = 90, hjust = 1, vjust = 0.5), plot.margin = margin(2, 2, 2, 13))
   # (c) the rule's top 6 genera and top 3 gene families (sel_rows; Hadza = group B, the other reference adults of (a),
   # scored out of sample, = group A; one pooled AUROC, not a within-study contrast)
