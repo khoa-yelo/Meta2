@@ -1220,9 +1220,9 @@ fig6 <- function() {
 #   - in-figure explanations that the caption carries are dropped, and dense panels show fewer rows (listed per figure).
 BW <- 122 / 25.4                                                     # Springer text width (in)
 F8 <- 8; F7 <- 7.5; F6 <- 7                                          # titles and axis titles, labels, floor (pt)
-IQR_B <- "#C4C4C4"; WBAR_B <- "#E6E6E6"
+IQR_B <- "#C4C4C4"; WBAR_B <- "#C4C4C4"   # within-range bars mid grey, so the pale "absent, as in reference" remainder stands apart
 SH_B <- c(low = 25, high = 24)
-ABS_B <- "#D4A03A"; ND_B <- "#F1E9D8"                               # expected but absent (a call); not detected, not expected
+ABS_B <- "#D4A03A"; ND_B <- "#F4EEE2"                               # missing (a call); absent, as in reference (no call)
 C4_B <- c(absent = ABS_B, below = LOW, within = WBAR_B, above = HIGH, undetected = ND_B)
 theme_bicob <- function() theme_checkgm(F8) + theme(
   axis.text = element_text(size = F7, colour = INK2), axis.title = element_text(size = F8, colour = INK),
@@ -1238,7 +1238,7 @@ TAG_IN <- theme(plot.tag.location = "plot", plot.tag.position = c(0, 1),
                 plot.tag = element_text(size = 10, face = "bold", family = FONT, hjust = 0, vjust = 1))
 # the fill key of the five call segments, in bar order (shared by every stacked bar of a figure); each swatch has the
 # bars' thin outline, so that the white "not detected" swatch still reads as one
-C4_LAB <- c(absent = "expected but absent", below = "below", within = "within", above = "above", undetected = "not detected, not expected")
+C4_LAB <- c(absent = "missing", below = "below range", within = "within range", above = "above range", undetected = "absent, as in reference")
 key_fill_b <- function(fs = F7, gap = 9) {
   sw <- unit(9, "pt"); sh <- unit(5.5, "pt"); pad <- unit(2.5, "pt")
   tg <- lapply(C4_LAB, function(l) grid::textGrob(l, x = 0, hjust = 0, gp = grid::gpar(fontfamily = FONT, fontsize = fs, col = INK2)))
@@ -1374,7 +1374,7 @@ fig1_bicob <- function() {
   r$label <- sub("^lysine racemase.*", "lysine racemase", r$label); r$label <- sub("^ECF sigma.*", "ECF sigma factor", r$label)
   pshort <- function(p) ifelse(p <= 1, "<1st", ifelse(p >= 99, ">99th", ordinal(round(p))))
   # only the percentile is printed: the fold change is read on the axis
-  r <- r %>% mutate(txt = ifelse(call == "absent", "expected, absent", pshort(pct)),
+  r <- r %>% mutate(txt = ifelse(call == "absent", "missing", pshort(pct)),
                     layer = factor(ifelse(layer == "Families", "taxonomy (family)", "gene families"), c("taxonomy (family)", "gene families")),
                     across(c(lo99, lo, q1, q3, hi, hi99), cl))
   fam <- r$layer == "taxonomy (family)" & r$call != "absent"; gen <- grepl("^gene", r$layer)
@@ -1486,11 +1486,11 @@ sel_rows <- function(panel, pat, SHORT = c()) {
 # above = TRUE sets each category's name over its box instead of in a label column, so that a half-width panel keeps
 # a long axis; the light 25 % rules then run only through the box band, not through the names.
 cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG category", xnum = TRUE, above = FALSE,
-                        BH = if (above) 0.24 else 0.62) {
+                        BH = if (above) 0.2 else 0.62) {
   ct <- read_csv(file.path(D, "sel_categories.csv"), show_col_types = FALSE) %>% filter(comparison == panel, rank <= k)
   mm <- read_csv(file.path(D, "sel_category_members.csv"), show_col_types = FALSE) %>% filter(comparison == panel)
   stopifnot(nrow(ct) == k)
-  YB <- if (above) -0.37 else 0                                       # box centre relative to its row
+  YB <- if (above) -0.36 else 0                                       # box centre relative to its row
   # KEGG names shortened where they would widen the label column (the caption gives the full name)
   SC <- c("Biosynthesis of other secondary metabolites" = "Other secondary metabolites",
           "Metabolism of terpenoids and polyketides" = "Terpenoids and polyketides",
@@ -1505,7 +1505,7 @@ cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG ca
   stopifnot(all(count(d, category)$n == ct$n[match(count(d, category)$category, ct$category)]))
   DC <- c(lower = LOW, higher = HIGH, ns = "#9A9A9A")
   gx <- c(0, 0.25, 0.75, 1)
-  gr <- if (above) expand.grid(x = gx, yy = ct$yy) %>% mutate(y0 = yy + YB - 0.18, y1 = yy + YB + 0.16)
+  gr <- if (above) expand.grid(x = gx, yy = ct$yy) %>% mutate(y0 = yy + YB - 0.13, y1 = yy + YB + 0.12)
         else data.frame(x = gx, y0 = 0.5, y1 = k + 0.5)
   # the median of all eligible gene families, drawn over the boxes so that each box is read against it
   rl <- if (above) data.frame(y0 = ct$yb - 0.2, y1 = ct$yb + 0.2) else data.frame(y0 = 0.5, y1 = k + 0.5)
@@ -1528,7 +1528,7 @@ cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG ca
           axis.title.x = element_text(size = F8),
           plot.title = element_text(size = F8, face = "bold", colour = INK, hjust = 0, margin = margin(0, 0, 2, 0)),
           plot.title.position = "plot", plot.margin = margin(2, 8, 2, 2))
-  if (above) g <- g + geom_text(data = ct, aes(x = 0, y = yy - 0.03, label = lab), inherit.aes = FALSE, hjust = 0, vjust = 0,
+  if (above) g <- g + geom_text(data = ct, aes(x = 0, y = yy - 0.06, label = lab), inherit.aes = FALSE, hjust = 0, vjust = 0,
                                 size = pt(F6), family = FONT, colour = INK)
   g
 }
@@ -1645,8 +1645,8 @@ fig4_bicob <- function() {
   bars <- wrap_plots(a1, b1, ncol = 1, heights = c(8, 6))
   cats <- (e1 | e2) + plot_layout(axis_titles = "collect_x")
   p <- wrap_elements(full = ab) / wrap_elements(full = bars) / key1 / wrap_elements(full = cats) +
-    plot_layout(heights = unit(c(1.54, 1, 10, 1.30), c("in", "null", "pt", "in")))
-  save_fig(p, "fig4", BW, 5.39)
+    plot_layout(heights = unit(c(1.54, 1, 10, 1.55), c("in", "null", "pt", "in")))
+  save_fig(p, "fig4", BW, 5.64)
 }
 
 # ---- BICOB ageing figure: the six slope panels as a 3 x 2 grid, the two summary slopes stacked beside them
