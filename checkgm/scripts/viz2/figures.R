@@ -1251,33 +1251,53 @@ lab_b <- function(ital, width = 26) function(br) {
   else stringr::str_wrap(br, width)
 }
 
-# the f3_strip / f3_bars pair at BICOB sizes; rows of the two share one expansion so that a bar sits on its row exactly
-f3_strip_b <- function(d, pat, blk, ital, title, xlab, ptsz = 1.6, wsz = 0.45, walpha = 0.45, xnum = TRUE, wrap = 26) {
-  cs <- filter(d, group == pat, block == blk, call != "not_assessable") %>% droplevels()
-  ct <- filter(d, group == "controls", block == blk) %>% droplevels() %>% group_by(name) %>% summarise(m = median(pct, na.rm = TRUE))
-  ms <- cs %>% filter(is.na(pct)) %>% distinct(name)
-  pm <- cs %>% group_by(name) %>% summarise(m = median(pct, na.rm = TRUE))
-  ggplot(cs, aes(y = name)) + pw_band_b() +
+# one row per feature, split into two lanes on one widened-percentile axis: the group (upper lane) and its controls
+# (lower lane), each with its own calls, its own "expected but absent" ring at the left and its own median diamond
+# (filled for the group, open for the controls). The two lanes are named once, at the right of the top row (`who`).
+f3_strip_b <- function(d, pat, blk, ital, title, xlab, ptsz = 1.6, wsz = 0.45, walpha = 0.45, xnum = TRUE, wrap = 26,
+                       who = NULL, Y = 0.23, J = 0.09) {
+  cs <- filter(d, group %in% c(pat, "controls"), block == blk, call != "not_assessable") %>% droplevels()
+  lv <- levels(droplevels(filter(cs, group == pat))$name)
+  cs <- filter(cs, as.character(name) %in% lv) %>%
+    mutate(yy = match(as.character(name), lv), yl = yy + ifelse(group == pat, Y, -Y))
+  ms <- cs %>% filter(is.na(pct)) %>% distinct(group, yl)
+  md <- cs %>% group_by(group, yl) %>% summarise(m = median(pct, na.rm = TRUE), .groups = "drop") %>% filter(!is.na(m))
+  pj <- function(h) position_jitter(height = h, width = 0, seed = 4)
+  g <- ggplot(cs, aes(y = yl)) + pw_band_b() +
+    # a white rule between features, so that each pair of lanes reads as one row
+    # (and a light hairline across the white tails, where the white rule would not show)
+    annotate("segment", x = -Inf, xend = Inf, y = seq_along(lv)[-1] - 0.5, yend = seq_along(lv)[-1] - 0.5,
+             colour = "#E2E2E2", linewidth = 0.3) +
+    annotate("segment", x = pw(2.5), xend = pw(97.5), y = seq_along(lv)[-1] - 0.5, yend = seq_along(lv)[-1] - 0.5,
+             colour = "white", linewidth = 0.9) +
     geom_point(data = filter(cs, !is.na(pct), call == "within"), aes(x = pw(pct)), shape = 16, size = wsz, colour = WITHIN,
-               alpha = walpha, position = position_jitter(height = 0.22, width = 0, seed = 4)) +
+               alpha = walpha, position = pj(J)) +
     geom_point(data = filter(cs, !is.na(pct), call %in% c("low", "high")), aes(x = pw(pct), fill = call, shape = call), size = ptsz,
-               stroke = 0.3, colour = "white", position = position_jitter(height = 0.24, width = 0.3, seed = 4)) +
-    geom_point(data = ms, aes(x = -3.5, y = name), shape = 21, size = 1.6, stroke = 0.8, colour = LOW_L, fill = "white", inherit.aes = FALSE) +
-    geom_segment(data = left_join(pm, ct, by = "name", suffix = c("_p", "_c")), aes(x = pw(m_c), xend = pw(m_p), y = name, yend = name),
-                 colour = INK, linewidth = 0.4, inherit.aes = FALSE) +
-    geom_point(data = ct, aes(x = pw(m), y = name), shape = 23, size = 1.7, stroke = 0.5, colour = INK, fill = "white", inherit.aes = FALSE) +
-    geom_point(data = pm, aes(x = pw(m), y = name), shape = 23, size = 1.7, stroke = 0.5, colour = "white", fill = INK, inherit.aes = FALSE) +
-    scale_fill_manual(values = CALL_F, guide = "none") + scale_shape_manual(values = SH_B, guide = "none") +
-    # every boundary of the screens is numbered (the panel is wide enough now that the share bars carry no text)
-    scale_x_continuous(xlab, limits = c(-7, 51), breaks = pw(c(0, 2.5, 25, 50, 75, 97.5, 100)),
+               stroke = 0.3, colour = "white", position = position_jitter(height = J, width = 0.3, seed = 4)) +
+    geom_point(data = ms, aes(x = -3.5, y = yl), shape = 21, size = 1.4, stroke = 0.7, colour = LOW_L, fill = "white", inherit.aes = FALSE) +
+    # a thin link from the controls' median to the group's, so that the shift between them reads as one stroke
+    geom_segment(data = md %>% mutate(k = ifelse(group == pat, "p", "c"), yy = round(yl)) %>% select(yy, k, m, yl) %>%
+                   pivot_wider(names_from = k, values_from = c(m, yl)) %>% filter(!is.na(m_p), !is.na(m_c)),
+                 aes(x = pw(m_c), xend = pw(m_p), y = yl_c, yend = yl_p), colour = INK2, linewidth = 0.3, inherit.aes = FALSE) +
+    geom_point(data = filter(md, group == "controls"), aes(x = pw(m), y = yl), shape = 23, size = 1.7, stroke = 0.5, colour = INK,
+               fill = "white", inherit.aes = FALSE) +
+    geom_point(data = filter(md, group == pat), aes(x = pw(m), y = yl), shape = 23, size = 1.7, stroke = 0.5, colour = "white",
+               fill = INK, inherit.aes = FALSE)
+  # the lane names are set outward from the lane centres (upper above, lower below), as a lane is shorter than a line
+  if (!is.null(who)) g <- g + annotate("text", x = 52, y = length(lv) + c(Y, -Y) + c(-0.12, 0.12), label = who, hjust = 0,
+                                       vjust = c(0, 1), size = pt(F7), family = FONT, colour = INK2)
+  g + scale_fill_manual(values = CALL_F, guide = "none") + scale_shape_manual(values = SH_B, guide = "none") +
+    scale_x_continuous(xlab, breaks = pw(c(0, 2.5, 25, 50, 75, 97.5, 100)),
                        labels = c("0", "2.5", "25", "50", "75", "97.5", "100"), expand = c(0, 0)) +
-    scale_y_discrete(labels = lab_b(ital, wrap), expand = expansion(add = 0.5)) +
+    scale_y_continuous(breaks = seq_along(lv), labels = lab_b(ital, wrap)(lv), expand = c(0, 0)) +
+    coord_cartesian(xlim = c(-7, 51), ylim = c(0.5, length(lv) + 0.5), clip = "off") +
     labs(y = NULL, title = title) +
-    theme(panel.grid.major.y = element_blank(), axis.text.y = element_text(size = F7, colour = INK, lineheight = 0.9),
+    theme(panel.grid.major.y = element_blank(), panel.grid.minor.y = element_blank(),
+          axis.text.y = element_text(size = F7, colour = INK, lineheight = 0.9),
           plot.title = element_text(size = F8, face = "bold", hjust = 0, margin = margin(0, 0, 3, 13)),
           axis.text.x = if (xnum) element_text(size = F7, colour = INK2) else element_blank(),
           axis.ticks.x = if (xnum) element_line(colour = AXIS, linewidth = 0.3) else element_blank(),
-          plot.margin = margin(2, 2, 2, 2))
+          plot.margin = margin(2, 34, 2, 2))
 }
 f3_bars_b <- function(sh, lab, blk, heads, xlab, OFF = 158, xr = 380) {
   lv <- levels(droplevels(filter(sh, block == blk))$name)
@@ -1306,36 +1326,6 @@ f3_bars_b <- function(sh, lab, blk, heads, xlab, OFF = 158, xr = 380) {
                                          size = pt(F7), fontface = "bold", family = FONT, colour = INK, lineheight = 0.9)
   g
 }
-# the share bars as one panel: per row, a thin bar for the group (upper) and one for its controls (lower) on one shared
-# 0-100 % axis, so that the two are compared by length against one scale and no value needs to be printed. The two
-# bars of the top row are named at their right when `who` is given; the 25 % grid runs behind the bars and shows in the
-# gaps between rows.
-f3_pair_b <- function(sh, blk, who = NULL, xlab = NULL, xnum = TRUE) {
-  lv <- levels(droplevels(filter(sh, block == blk))$name)
-  H <- 0.16; Y <- 0.19
-  d <- filter(sh, block == blk) %>% mutate(c4 = factor(c4, names(C4_B)), yy = match(as.character(name), lv),
-                                           yc = yy + ifelse(group == "controls", -Y, Y)) %>%
-    group_by(name, group) %>% arrange(c4, .by_group = TRUE) %>% mutate(x1 = cumsum(share), x0 = x1 - share) %>% ungroup()
-  fr <- distinct(d, yy, yc)
-  g <- ggplot(d) +
-    annotate("segment", x = c(25, 50, 75), xend = c(25, 50, 75), y = 0.5, yend = length(lv) + 0.5, colour = "#C8C8C8", linewidth = 0.35) +
-    geom_rect(aes(xmin = 100 * x0, xmax = 100 * x1, ymin = yc - H, ymax = yc + H, fill = c4), colour = NA) +
-    # an outline round each bar, so the white "not detected" remainder still reads as part of it
-    geom_rect(data = fr, aes(xmin = 0, xmax = 100, ymin = yc - H, ymax = yc + H), fill = NA, colour = AXIS, linewidth = 0.25)
-  if (!is.null(who)) g <- g + annotate("text", x = 103, y = length(lv) + c(Y, -Y), label = who, vjust = c(0.05, 0.95), hjust = 0,
-                                       size = pt(F6), family = FONT, colour = INK2)
-  g +
-    scale_fill_manual(values = C4_B, guide = "none") +
-    scale_y_continuous(expand = c(0, 0), breaks = NULL) +
-    scale_x_continuous(xlab, breaks = c(0, 25, 50, 75, 100), labels = if (xnum) c("0", "25", "50", "75", "100") else NULL,
-                       expand = c(0, 0)) +
-    coord_cartesian(xlim = c(0, 100), ylim = c(0.5, length(lv) + 0.5), expand = FALSE, clip = "off") + labs(y = NULL) +
-    theme(panel.grid = element_blank(), axis.line = element_blank(),
-          axis.ticks.x = if (xnum) element_line(colour = AXIS, linewidth = 0.3) else element_blank(),
-          axis.text.x = element_text(size = F7, colour = INK2), axis.title.x = element_text(size = F8, lineheight = 0.95),
-          plot.margin = margin(2, 34, 2, 8))
-}
-
 # ---- BICOB Fig. 1: overview, one feature, one report
 fig1_bicob <- function() {
   W <- BW; H <- 1.04
@@ -1486,11 +1476,9 @@ fig4_bicob <- function() {
   shc <- shn(shc); cdd <- shn(cdd)
   stopifnot(I$n_case == 56, I$n_ctrl == 14)
   a1 <- f3_strip_b(cdd, "patients", "bacterial families", I$ital,
-                   bquote(bold(bolditalic("C. difficile")*": "*.(I$n_case)*" patients, "*.(I$n_ctrl)*" controls")), NULL, xnum = FALSE) +
-    labs(tag = "a") + TAG_IN
+                   bquote(bold(bolditalic("C. difficile")*": "*.(I$n_case)*" patients, "*.(I$n_ctrl)*" controls")), NULL, xnum = FALSE,
+                   who = c("patients", "controls")) + labs(tag = "a") + TAG_IN
   a2 <- f3_strip_b(cdd, "patients", "gene families", I$ital, NULL, NULL, wrap = 40)
-  a3 <- f3_pair_b(shc, "bacterial families", c("patients", "controls"), xnum = FALSE)
-  a4 <- f3_pair_b(shc, "gene families")
   cm <- read_csv(file.path(D, "f3_crc_samples_meta.csv"), show_col_types = FALSE)
   n_p <- sum(cm$group == "CRC patients"); n_c <- sum(cm$group == "controls")
   keep_b <- I$crs %>% group_by(block) %>% arrange(desc(abs(m)), as.character(name), .by_group = TRUE) %>% slice_head(n = 4) %>%
@@ -1508,11 +1496,9 @@ fig4_bicob <- function() {
   cr <- shn(cr); shr <- shn(shr)
   ital_b <- unique(as.character(cr$name[cr$block == "taxa"]))
   b1 <- f3_strip_b(cr, "patients", "taxa", ital_b, sprintf("colorectal cancer: %s patients, %s controls, nine cohorts", n_p, n_c), NULL,
-                   ptsz = 1.1, wsz = 0.3, walpha = 0.25, xnum = FALSE) + labs(tag = "b") + TAG_IN
-  b2 <- f3_strip_b(cr, "patients", "pathways", ital_b, NULL, "percentile of the reference\npopulation (tails widened)",
+                   ptsz = 1.1, wsz = 0.3, walpha = 0.25, xnum = FALSE, who = c("patients", "controls")) + labs(tag = "b") + TAG_IN
+  b2 <- f3_strip_b(cr, "patients", "pathways", ital_b, NULL, "percentile of the reference population (tails widened)",
                    ptsz = 1.1, wsz = 0.3, walpha = 0.25, wrap = 40)
-  b3 <- f3_pair_b(shr, "taxa", c("patients", "controls"), xnum = FALSE)
-  b4 <- f3_pair_b(shr, "pathways", NULL, "% of samples\nin each call")
   key1 <- key_strip(list(KEY_B$low, KEY_B$within, KEY_B$high, KEY_B$absent, KEY_B$ctrl, KEY_B$pat), fs = F7, gap = 8)
   # (c) every assessed feature and (d) the two per-sample summaries, on one set of rows
   b_cd <- read_csv(file.path(D, "f3_breakdown_cdi.csv"), show_col_types = FALSE) %>%
@@ -1569,13 +1555,12 @@ fig4_bicob <- function() {
           axis.ticks.y = element_blank(), axis.line.y = element_blank(),
           strip.text.x = element_text(size = F7, face = "bold", colour = INK2), strip.text.y = element_blank(),
           panel.spacing.x = unit(8, "pt"), panel.spacing.y = unit(5, "pt"), plot.margin = margin(2, 2, 2, 8))
-  W <- c(1.7, 1)                                                     # strip wide enough to number 2.5 / 25 and 75 / 97.5
-  # one 4 x 2 grid (nesting row patchworks would leave each row at its default 1:1 widths)
-  top <- wrap_plots(a1, a3, a2, a4, b1, b3, b2, b4, ncol = 2, widths = W, heights = c(8, 3, 4, 4))
+  # the strips take the full width; heights follow the row counts (8 + 3 and 4 + 4)
+  top <- wrap_plots(a1, a2, b1, b2, ncol = 1, heights = c(8, 3, 4, 4))
   cd <- (c1 | d1) + plot_layout(widths = c(1, 1.4))
   p <- wrap_elements(full = top) / key1 / wrap_elements(full = cd) +
     plot_layout(heights = unit(c(1, 12, 1.4), c("null", "pt", "in")))
-  save_fig(p, "fig4", BW, 5.3)
+  save_fig(p, "fig4", BW, 5.39)
 }
 
 # ---- BICOB ageing figure: the six slope panels as a 3 x 2 grid, the two summary slopes stacked beside them
@@ -1671,16 +1656,14 @@ fig5_bicob <- function() {
           axis.text.x = element_text(colour = INK, size = F7, angle = 90, hjust = 1, vjust = 0.5), plot.margin = margin(2, 2, 2, 13))
   H5 <- hadza_inputs(keep = c("Treponema", "Sarcina", "Parasutterella", "Rikenella", "Sanguibacteroides", "lysozyme", "aspartate kinase"))
   c1 <- f3_strip_b(H5$d, "Hadza", "genera", H5$ital, sprintf("%d Hadza samples, %d US participants", H5$n_h, H5$n_c), NULL,
-                   ptsz = 1.2, wsz = 0.35, walpha = 0.3, xnum = FALSE) + labs(tag = "c") + TAG_IN
-  c2 <- f3_strip_b(H5$d, "Hadza", "gene families", H5$ital, NULL, "percentile of the reference\npopulation (tails widened)",
+                   ptsz = 1.2, wsz = 0.35, walpha = 0.3, xnum = FALSE, who = c("Hadza", "US")) + labs(tag = "c") + TAG_IN
+  c2 <- f3_strip_b(H5$d, "Hadza", "gene families", H5$ital, NULL, "percentile of the reference population (tails widened)",
                    ptsz = 1.2, wsz = 0.35, walpha = 0.3)
-  c3 <- f3_pair_b(H5$sh, "genera", c("Hadza", "US"), xnum = FALSE)
-  c4 <- f3_pair_b(H5$sh, "gene families", NULL, "% of samples\nin each call")
   key <- key_strip(list(KEY_B$low, KEY_B$within, KEY_B$high, KEY_B$absent,
                         modifyList(KEY_B$ctrl, list(label = "US median")), modifyList(KEY_B$pat, list(label = "Hadza median"))), fs = F7, gap = 8)
   # b is wrapped so that its rotated country names do not push panel (a)'s axis title down to their depth
   top <- (a | wrap_elements(full = cl)) + plot_layout(widths = c(1.65, 2.15))
-  bot <- wrap_plots(c1, c3, c2, c4, ncol = 2, widths = c(1.7, 1), heights = c(5, 2))
+  bot <- wrap_plots(c1, c2, ncol = 1, heights = c(5, 2))
   p <- wrap_elements(full = top) / wrap_elements(full = bot) / key + plot_layout(heights = unit(c(1.55, 1.95, 12), c("in", "in", "pt")))
   save_fig(p, "fig5", BW, 3.72)
 }
