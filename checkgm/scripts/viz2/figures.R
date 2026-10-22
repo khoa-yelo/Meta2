@@ -1362,9 +1362,13 @@ fig1_bicob <- function() {
     scale_y_continuous(limits = c(0, 1.64), expand = c(0, 0)) +
     labs(x = "relative to the reference\nmedian (centred log-ratio)", y = NULL, title = expression(bolditalic("Oscillospiraceae"))) +
     theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(), axis.line.y = element_blank(), panel.grid = element_blank(),
-          plot.margin = margin(2, 8, 2, 2))
+          panel.grid.major.y = element_blank(), plot.margin = margin(2, 8, 2, 2))
 
-  XL <- c(-14, 8.5); cl <- function(v) pmin(pmax(v, XL[1]), XL[2])
+  # the axis reaches every drawn range (Enterobacteriaceae's 97.5th percentile lies at 2^11.7): a range cut at the panel
+  # edge put that within-range case at the apparent end of its range
+  XL <- c(-14.5, 13.2); cl <- function(v) pmin(pmax(v, XL[1]), XL[2])
+  stopifnot(all(with(read_csv(file.path(D, "f1_report.csv"), show_col_types = FALSE), c(lo99, hi99, x)) >= XL[1] - 0.01 &
+                with(read_csv(file.path(D, "f1_report.csv"), show_col_types = FALSE), c(lo99, hi99, x)) <= XL[2], na.rm = TRUE))
   r <- read_csv(file.path(D, "f1_report.csv")) %>% mutate(call = ifelse(is.na(x), "absent", call))
   r$label <- sub("^lysine racemase.*", "lysine racemase", r$label); r$label <- sub("^ECF sigma.*", "ECF sigma factor", r$label)
   pshort <- function(p) ifelse(p <= 1, "<1st", ifelse(p >= 99, ">99th", ordinal(round(p))))
@@ -1376,8 +1380,6 @@ fig1_bicob <- function() {
   ordr <- c(r$label[fam][order(r$x[fam])], r$label[r$call == "absent"], r$label[gen][order(r$x[gen])])
   r$label <- factor(r$label, rev(ordr))
   c_ <- ggplot(r, aes(y = label)) +
-    geom_rect(data = filter(r, grepl("^gene", layer)) %>% distinct(layer), inherit.aes = FALSE,
-              aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf), fill = "#F6F6F6") +
     geom_segment(aes(x = lo99, xend = hi99, yend = label), colour = AXIS, linewidth = 0.3) +
     geom_tile(aes(x = (lo + hi) / 2, width = hi - lo), height = 0.62, fill = BAND) +
     geom_tile(aes(x = (q1 + q3) / 2, width = q3 - q1), height = 0.62, fill = IQR_B) +
@@ -1392,12 +1394,12 @@ fig1_bicob <- function() {
     facet_wrap(~layer, ncol = 1, scales = "free_y", space = "free_y") +
     scale_fill_manual(values = c(low = LOW, high = HIGH), guide = "none") + scale_shape_manual(values = SH_B, guide = "none") +
     scale_y_discrete(labels = ital_lab(as.character(r$label[r$layer == "taxonomy (family)"]))) +
-    scale_x_continuous(breaks = c(-12, -6, 0, 6), labels = log2_axis, expand = c(0, 0)) +
-    coord_cartesian(xlim = XL, clip = "off") +
+    scale_x_continuous(breaks = c(-12, -6, 0, 6, 12), labels = c("1/4096", "", "typical", "", "4096×"), expand = c(0, 0)) +
+    coord_cartesian(xlim = XL, clip = "off", expand = FALSE) +
     labs(x = "relative to the reference median\n(taxonomy in centred log-ratio)", y = NULL,
          title = expression(bold("report for one ") * bolditalic("C. difficile") * bold(" case (excerpt)"))) +
     theme(panel.grid.major.y = element_blank(), axis.text.y = element_text(colour = INK, size = F7),
-          strip.text = element_text(size = F7, face = "bold", colour = INK2, hjust = 0, margin = margin(1, 0, 1, 0)),
+          strip.text = element_text(size = F6, face = "bold", colour = INK2, hjust = 0, margin = margin(1, 0, 1, 0)),
           panel.spacing.y = unit(3, "pt"), plot.margin = margin(2, 62, 2, 6))
   p <- wrap_elements(full = a) / ((b | c_) + plot_layout(widths = c(1, 0.92))) + plot_layout(heights = pin_row(H)) +
     plot_annotation(tag_levels = "a") & TAG_B
@@ -1444,7 +1446,7 @@ fig3_bicob <- function() {
       theme(panel.grid.major.y = element_blank(), panel.grid.major.x = element_line(colour = "#E2E2E2", linewidth = 0.3),
             axis.text.y = element_text(size = F7, colour = INK), axis.line.x = if (last) element_line(colour = AXIS, linewidth = 0.3) else element_blank(),
             axis.ticks.x = if (last) element_line(colour = AXIS, linewidth = 0.3) else element_blank(),
-            plot.title = element_text(size = F7, face = "bold", colour = INK, margin = margin(0, 0, 1, 0)),
+            plot.title = element_text(size = F8, face = "bold", colour = INK, margin = margin(0, 0, 1, 0)),
             plot.title.position = "panel", plot.margin = margin(1, 6, 3, 2))
   }
   n <- s %>% count(pipeline) %>% pull(n)
@@ -1504,12 +1506,14 @@ cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG ca
   gx <- c(0, 0.25, 0.75, 1)
   gr <- if (above) expand.grid(x = gx, yy = ct$yy) %>% mutate(y0 = yy + YB - 0.18, y1 = yy + YB + 0.16)
         else data.frame(x = gx, y0 = 0.5, y1 = k + 0.5)
+  # the median of all eligible gene families, drawn over the boxes so that each box is read against it
+  rl <- if (above) data.frame(y0 = ct$yb - 0.2, y1 = ct$yb + 0.2) else data.frame(y0 = 0.5, y1 = k + 0.5)
   g <- ggplot(d, aes(x = mean_auroc, y = yb, group = yy)) +
     geom_segment(data = gr, aes(x = x, xend = x, y = y0, yend = y1), inherit.aes = FALSE, colour = "#D2D2D2", linewidth = 0.3) +
-    geom_segment(data = distinct(gr, y0, y1), aes(x = ref, xend = ref, y = y0, yend = y1), inherit.aes = FALSE,
-                 colour = MUTED, linewidth = 0.35, linetype = "22") +
     geom_boxplot(aes(fill = col, colour = col), orientation = "y", width = BH, linewidth = 0.3, alpha = 0.35,
-                 outlier.size = 0.25, outlier.stroke = 0, outlier.alpha = 0.6, staplewidth = 0, median.linewidth = 0.5) +
+                 outlier.size = 0.5, outlier.stroke = 0, outlier.alpha = 1, staplewidth = 0, median.linewidth = 0.5) +
+    geom_segment(data = rl, aes(x = ref, xend = ref, y = y0, yend = y1), inherit.aes = FALSE,
+                 colour = INK, linewidth = 0.35, linetype = "22") +
     geom_point(data = ct, aes(x = median_auroc, y = yb, shape = direction, fill = col), inherit.aes = FALSE,
                colour = "white", size = 1.5, stroke = 0.3) +
     scale_fill_manual(values = DC, guide = "none") + scale_colour_manual(values = DC, guide = "none") +
@@ -1517,11 +1521,11 @@ cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG ca
     scale_y_continuous(breaks = if (above) NULL else ct$yy, labels = if (above) NULL else ct$lab, expand = c(0, 0)) +
     scale_x_continuous(xlab, breaks = seq(0, 1, 0.25), labels = if (xnum) c("0", "", "0.5", "", "1") else NULL, expand = c(0, 0)) +
     coord_cartesian(xlim = c(0, 1), ylim = c(0.5, k + 0.5), clip = "off") + labs(y = NULL, title = title) +
-    theme(panel.grid = element_blank(), axis.line = element_blank(), axis.ticks.y = element_blank(),
+    theme(panel.grid = element_blank(), panel.grid.major = element_blank(), axis.line = element_blank(), axis.ticks.y = element_blank(),
           axis.text.y = element_text(size = F6, colour = INK), axis.text.x = element_text(size = F7, colour = INK2),
           axis.ticks.x = element_line(colour = AXIS, linewidth = 0.3), axis.ticks.length.x = unit(2, "pt"),
           axis.title.x = element_text(size = F8),
-          plot.title = element_text(size = F7, face = "bold", colour = INK2, hjust = 0, margin = margin(0, 0, 2, 0)),
+          plot.title = element_text(size = F8, face = "bold", colour = INK, hjust = 0, margin = margin(0, 0, 2, 0)),
           plot.title.position = "plot", plot.margin = margin(2, 8, 2, 2))
   if (above) g <- g + geom_text(data = ct, aes(x = 0, y = yy - 0.03, label = lab), inherit.aes = FALSE, hjust = 0, vjust = 0,
                                 size = pt(F6), family = FONT, colour = INK)
@@ -1611,7 +1615,7 @@ fig4_bicob <- function() {
     d <- filter(mt, dis == dz, metric == met); m <- filter(ma, dis == dz, metric == met); stopifnot(nrow(m) == 1)
     fo <- met == "fraction outside"; fl <- if (fo) ACC_L else ACC
     g <- ggplot(d, aes(x = factor(grp, rev(GL)), y = y))   # cases left, controls right, as in (c, d)
-    if (fo) g <- g + geom_hline(yintercept = 5, colour = MUTED, linewidth = 0.3, linetype = "22")
+    if (fo) g <- g + geom_hline(yintercept = 5, colour = MUTED, linewidth = 0.35, linetype = "22")
     g + geom_point(colour = fl, shape = 16, size = 0.4, alpha = 0.35, position = position_jitter(width = 0.18, height = 0, seed = 3)) +
       geom_boxplot(fill = fl, colour = INK, width = 0.62, linewidth = 0.3, outlier.shape = NA, alpha = 0.6, staplewidth = 0) +
       annotate("text", x = 1.5, y = Inf, label = m$lab, hjust = 0.5, vjust = 1.15, size = pt(F6), family = FONT, colour = INK2) +
@@ -1677,10 +1681,13 @@ fig6_bicob <- function() {
     ggplot(d, aes(1, d)) + geom_hline(yintercept = 0, colour = MED, linewidth = 0.35) +
       geom_point(colour = ACC, size = 1.5, alpha = 0.6, stroke = 0, position = position_jitter(width = 0.08, seed = 1)) +
       geom_errorbar(aes(ymin = median(d), ymax = median(d)), width = 0.4, colour = ACC, linewidth = 0.9) +
-      # the AUROC (median over studies) as a note under the strip, where the x axis would be named
+      # the AUROC (median over studies) as a note under the strip, where the x axis would be named (the panel is too
+      # narrow to hold it at the top, as in Fig. 3b)
       scale_x_continuous(sprintf("AUROC %.2f", median(d$auroc_old)), breaks = NULL, limits = c(0.6, 1.4)) +
+      # symmetric about zero
       scale_y_continuous(YT6[[met]], labels = function(b) sub("^-", MINUS, format(b, trim = TRUE, drop0trailing = TRUE)),
-                         expand = expansion(mult = 0.08)) +
+                         breaks = if (met == "fraction outside") seq(-2, 2, 1) else seq(-0.5, 0.5, 0.25),
+                         limits = if (met == "fraction outside") c(-2.3, 2.3) else c(-0.55, 0.55), expand = c(0, 0)) +
       theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
             axis.title.y = element_text(size = F7, colour = INK, lineheight = 0.95),
             axis.title.x = element_text(size = F6, colour = INK2))
@@ -1697,15 +1704,15 @@ fig5_bicob <- function() {
   n <- fr %>% distinct(sample, group) %>% count(group); nn <- setNames(n$n, n$group)
   # vertical boxes: the three groups along x (short names, n beneath; the caption gives the full names), fraction
   # outside in its unit on y
-  st <- c("Other baseline studies" = paste0("other adults\n", comma(nn[["Other baseline studies"]])),
+  st <- c("Hadza (Tanzania)" = paste0("Hadza\n", nn[["Hadza (Tanzania)"]]),
           "US participants, same study" = paste0("US\n", nn[["US participants, same study"]]),
-          "Hadza (Tanzania)" = paste0("Hadza\n", nn[["Hadza (Tanzania)"]]))
+          "Other baseline studies" = paste0("other adults\n", comma(nn[["Other baseline studies"]])))
   fr$g <- factor(st[fr$group], st)
   fr$layer <- factor(ifelse(fr$layer == "Family", "taxonomy (family)", "gene families"), c("taxonomy (family)", "gene families"))
   # medians are read on the axis (10 % rules), not printed beside the boxes
   # one panel: within each group, taxonomy (white) beside gene families (grey), so each group is named once
   a <- ggplot(fr, aes(x = g, y = pct, fill = layer)) + geom_hline(yintercept = 5, colour = MUTED, linewidth = 0.35, linetype = "22") +
-    geom_boxplot(width = 0.72, position = position_dodge(0.8), outlier.size = 0.2, outlier.colour = GREY_L, outlier.stroke = 0,
+    geom_boxplot(width = 0.72, position = position_dodge(0.8), outlier.size = 0.4, outlier.colour = MUTED, outlier.stroke = 0,
                  linewidth = 0.3, colour = INK2, median.colour = INK, median.linewidth = 0.7) +
     scale_fill_manual(NULL, values = c("taxonomy (family)" = "white", "gene families" = "#BDBDBD")) +
     guides(fill = guide_legend(direction = "horizontal", keywidth = unit(8, "pt"), keyheight = unit(7, "pt"))) +
@@ -1732,6 +1739,8 @@ fig5_bicob <- function() {
     geom_point(aes(y = pct, shape = layer, colour = ifelse(rep, INK, MUTED), size = rep), stroke = 0.5, fill = "white") +
     scale_colour_identity() + scale_size_manual(values = c(`TRUE` = 1.5, `FALSE` = 1.1), guide = "none") +
     scale_shape_manual(values = c(family = 16, genus = 1, species = 4), name = NULL) +
+    scale_x_discrete(limits = ord) +
+    # the unit on the labels: a y title would run into the tag in this short panel
     scale_y_continuous(NULL, labels = function(x) paste0(x, "%"), breaks = c(0, 5, 10), limits = c(0, 11.2), expand = expansion(0)) +
     labs(x = NULL, tag = "b") + TAG_IN +
     guides(shape = guide_legend(override.aes = list(size = 1.5, colour = INK), direction = "horizontal")) +
