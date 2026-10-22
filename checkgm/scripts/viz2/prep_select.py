@@ -168,8 +168,26 @@ DB = ds.dataset(f"{P}/work/s12/B/oos_scores.parquet")
 def load(dset, samples, layer):
     return dset.to_table(columns=["sample", "feature_id", "percentile", "call"],
                          filter=(ds.field("layer") == layer) & ds.field("sample").isin(list(samples))).to_pandas()
-run("crc", {l: load(DB, mr["sample"], l) for l in ["taxonomy_family", "pathway_humann"]}, mr,
-    [("taxonomy_family", BB, 6, "bacterial families"), ("pathway_humann", BB, 6, "pathways")])
+# gene families as HUMAnN KOs (not MetaCyc pathways), so that one KEGG category scheme serves all three comparisons
+def load_prev(dset, samples, layer, bundle):   # only features that can pass the prevalence filter, to keep memory small
+    pv = prevalent(bundle, layer); keep = [f for f, v in pv.items() if v >= MIN_PREV]
+    return dset.to_table(columns=["sample", "feature_id", "percentile", "call"],
+                         filter=(ds.field("layer") == layer) & ds.field("sample").isin(list(samples)) & ds.field("feature_id").isin(keep)).to_pandas()
+run("crc", {"taxonomy_family": load(DB, mr["sample"], "taxonomy_family"), "ko_humann": load_prev(DB, mr["sample"], "ko_humann", BB)}, mr,
+    [("taxonomy_family", BB, 6, "bacterial families"), ("ko_humann", BB, 6, "gene families")])
+# Fig. 3a's colorectal breakdown of every assessed gene family, computed as prep.py computes f3_breakdown_crc.csv (the
+# same s12 summaries, the same three groups) but for ko_humann instead of pathway_humann
+_sB = pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet", filters=[("layer", "==", "ko_humann")])
+_bk = []
+for g, ids in (("CRC patients", mr.loc[mr.grp == "B", "sample"]), ("controls", mr.loc[mr.grp == "A", "sample"]),
+               ("reference adults", mB.drop_duplicates("sample").loc[lambda m: m.role == "reference_pool", "sample"])):
+    d = _sB[_sB["sample"].isin(set(ids))]; tot = d.n_assessed + d.n_missing
+    sh = pd.DataFrame({"below": d.n_low_raw / tot, "above": d.n_high_raw / tot, "absent": d.n_missing / tot,
+                       "within": (d.n_assessed - d.n_low_raw - d.n_high_raw) / tot})
+    for c in ["below", "above", "absent", "within"]:
+        _bk.append({"block": "gene families", "group": g, "call": c, "share": sh[c].mean(), "n_samples": len(d),
+                    "n_features_median": float(tot.median())})
+pd.DataFrame(_bk).to_csv(f"{OUT}/sel_breakdown_crc_ko.csv", index=False)
 
 # ---- Hadza (350) vs the other reference adults of the assembly baseline (the "other adults" of Fig. 5a: reference-pool
 # and held-out healthy adults of every study but PRJEB49206 and PRJEB26165), all scored out of sample (s12). Not a
@@ -187,10 +205,6 @@ mh = mh[["sample", "study", "group", "grp"]].rename(columns={"study": "src_study
 assert mh.grp.value_counts().to_dict() == {"B": 350, "A": 1809}, mh.grp.value_counts()
 DA = ds.dataset(f"{P}/work/s12/A/oos_scores.parquet")
 K_H = int(os.environ.get("SEL_K_HADZA_KO", "3"))
-def load_prev(dset, samples, layer, bundle):   # only features that can pass the prevalence filter, to keep memory small
-    pv = prevalent(bundle, layer); keep = [f for f, v in pv.items() if v >= MIN_PREV]
-    return dset.to_table(columns=["sample", "feature_id", "percentile", "call"],
-                         filter=(ds.field("layer") == layer) & ds.field("sample").isin(list(samples)) & ds.field("feature_id").isin(keep)).to_pandas()
 run("hadza", {l: load_prev(DA, mh["sample"], l, BA) for l in ["taxonomy_genus", "ko_eggnog"]}, mh,
     [("taxonomy_genus", BA, 6, "genera"), ("ko_eggnog", BA, K_H, "gene families")])
 
@@ -212,3 +226,55 @@ for pn in ["cdi", "crc", "hadza"]:
 pd.concat([mc.assign(panel="cdi"), mr.assign(panel="crc"), mh.assign(panel="hadza"), ma.assign(panel="age")]) \
   .to_csv(f"{OUT}/sel_meta.csv", index=False)
 print("written sel_features.csv, sel_auroc_per_study.csv, sel_{cdi,crc,hadza}_samples.csv, sel_meta.csv")
+
+# ---- gene-family categories (BICOB Figs. 3c, 3d, 5c). Every eligible KO of a comparison (the rows of sel_ranking.csv,
+# i.e. the eligibility filters and the per-feature mean AUROC above) is placed in its KEGG BRITE ko00001 level-2
+# categories (a KO in several counts in each). Level-1 groups Organismal Systems, Human Diseases, Brite Hierarchies and
+# Not Included in Pathway or Brite are dropped (eukaryote physiology, disease maps and protein-family lists rather than
+# bacterial functions), as is the level-2 "Not included in regular maps". A category needs >= MIN_CAT eligible KOs.
+# Per category: the median (and IQR) of its members' mean AUROCs. Because nearly all KOs of a comparison shift the same
+# way (overall median AUROC < 0.5), a category is judged against the other eligible KOs, not against 0.5 (a competitive
+# test): shift = category median - median of all eligible KOs, two-sided Mann-Whitney of members vs non-members, BH
+# across the comparison's categories. Categories are ranked by |shift|. KOs are not independent, so q is descriptive.
+import json
+from scipy.stats import mannwhitneyu
+from statsmodels.stats.multitest import multipletests
+MIN_CAT = 15; DROP_L1 = {"Organismal Systems", "Human Diseases", "Brite Hierarchies", "Not Included in Pathway or Brite"}
+DROP_L2 = {"Not included in regular maps"}
+CAT = {}                                                             # KO -> set of level-2 names
+for l1 in json.load(open(f"{P}/staging/kegg/ko00001.json"))["children"]:
+    if l1["name"].split(" ", 1)[1] in DROP_L1: continue
+    for l2 in l1["children"]:
+        nm2 = l2["name"].split(" ", 1)[1]
+        if nm2 in DROP_L2: continue
+        for l3 in l2.get("children", []):
+            for k in l3.get("children", []):
+                CAT.setdefault(k["name"].split()[0], set()).add(nm2)
+Rk = pd.concat(RANK, ignore_index=True)
+CMP = {"cdi": "ko_eggnog", "crc": "ko_humann", "hadza": "ko_eggnog"}
+mem, cats = [], []
+for pn, ly in CMP.items():
+    r = Rk[(Rk.panel == pn) & (Rk.layer == ly)]
+    m = pd.DataFrame([{"comparison": pn, "category": c, "feature_id": f, "name": n, "mean_auroc": a}
+                      for f, n, a in zip(r.feature_id, r.name, r.mean_auroc) for c in sorted(CAT.get(f, ()))])
+    m["n_eligible"] = len(r); m["n_categorised"] = m.feature_id.nunique()
+    s = m.groupby("category").mean_auroc.agg(n="size", median_auroc="median", q1=lambda x: x.quantile(.25),
+                                             q3=lambda x: x.quantile(.75)).reset_index()
+    ref = r.mean_auroc.median()                                      # all eligible KOs of the comparison
+    s = s[s.n >= MIN_CAT].assign(comparison=pn, iqr=lambda d: d.q3 - d.q1, overall_median=ref,
+                                shift=lambda d: d.median_auroc - ref,
+                                direction=lambda d: np.where(d.median_auroc >= ref, "higher", "lower"),
+                                strength=lambda d: (d.median_auroc - ref).abs())
+    ins = m.groupby("category").feature_id.agg(set)
+    s["p"] = [mannwhitneyu(r.mean_auroc[r.feature_id.isin(ins[c])], r.mean_auroc[~r.feature_id.isin(ins[c])]).pvalue
+              for c in s.category]
+    s["q"] = multipletests(s.p, method="fdr_bh")[1]
+    s = s.sort_values(["strength", "category"], ascending=[False, True]); s["rank"] = np.arange(1, len(s) + 1)
+    s["n_eligible"] = len(r); s["n_categorised"] = m.feature_id.nunique()
+    print(f"{pn}/{ly}: {len(r)} eligible KOs, {m.feature_id.nunique()} in a kept category, {len(s)} categories >= {MIN_CAT}")
+    print(f"  overall median {ref:.3f}"); print(s.head(8)[["category", "n", "median_auroc", "shift", "q"]].round(3).to_string(index=False))
+    cats.append(s.drop(columns="strength")); mem.append(m[m.category.isin(set(s.category))])
+pd.concat(cats)[["comparison", "category", "n", "median_auroc", "q1", "q3", "iqr", "overall_median", "shift", "p", "q", "direction", "rank", "n_eligible", "n_categorised"]] \
+  .to_csv(f"{OUT}/sel_categories.csv", index=False)
+pd.concat(mem).to_csv(f"{OUT}/sel_category_members.csv", index=False)
+print("written sel_categories.csv, sel_category_members.csv, sel_breakdown_crc_ko.csv")
