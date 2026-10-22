@@ -1392,7 +1392,7 @@ fig1_bicob <- function() {
     scale_x_continuous(breaks = c(-12, -6, 0, 6), labels = log2_axis, expand = c(0, 0)) +
     coord_cartesian(xlim = XL, clip = "off") +
     labs(x = "relative to the reference median\n(taxonomy in centred log-ratio)", y = NULL,
-         title = expression(bold("report for one ") * bolditalic("C. difficile") * bold(" patient (excerpt)"))) +
+         title = expression(bold("report for one ") * bolditalic("C. difficile") * bold(" case (excerpt)"))) +
     theme(panel.grid.major.y = element_blank(), axis.text.y = element_text(colour = INK, size = F7),
           strip.text = element_text(size = F7, face = "bold", colour = INK2, hjust = 0, margin = margin(1, 0, 1, 0)),
           panel.spacing.y = unit(3, "pt"), plot.margin = margin(2, 74, 2, 6))
@@ -1480,7 +1480,7 @@ fig4_bicob <- function() {
   stopifnot(I$n_case == 56, I$n_ctrl == 14)
   a1 <- f3_share_b(shc, "patients", "bacterial families", I$ital,
                    bquote(bold(bolditalic("C. difficile")*" infection")), xnum = FALSE,
-                   heads = sprintf(c("patients (%d)", "controls (%d)"), c(I$n_case, I$n_ctrl)),
+                   heads = sprintf(c("cases (%d)", "controls (%d)"), c(I$n_case, I$n_ctrl)),
                    blab = "taxonomy (family)") + labs(tag = "c") + TAG_IN
   a2 <- f3_share_b(shc, "patients", "gene families", I$ital, xnum = FALSE, blab = "gene families")
   cm <- read_csv(file.path(D, "f3_crc_samples_meta.csv"), show_col_types = FALSE)
@@ -1500,7 +1500,7 @@ fig4_bicob <- function() {
   cr <- shn(cr); shr <- shn(shr)
   ital_b <- unique(as.character(cr$name[cr$block == "taxa"]))
   b1 <- f3_share_b(shr, "patients", "taxa", ital_b, "colorectal cancer",
-                   xnum = FALSE, heads = sprintf(c("patients (%d)", "controls (%d)"), c(n_p, n_c)),
+                   xnum = FALSE, heads = sprintf(c("cases (%d)", "controls (%d)"), c(n_p, n_c)),
                    blab = "taxonomy (family, genus)") + labs(tag = "d") + TAG_IN
   b2 <- f3_share_b(shr, "patients", "pathways", ital_b, NULL, "% of samples in each call", blab = "pathways")
   key1 <- key_fill_b()
@@ -1511,6 +1511,7 @@ fig4_bicob <- function() {
     mutate(dis = "colorectal", group = recode(group, "CRC patients" = "patients"))
   # patients and controls only: the reference adults' expectation is the dashed 5 % line of (b)
   GL <- c("controls", "patients")
+  GLAB <- c("controls", "cases")   # displayed as cases/controls, the paper's terms
   DL <- as_labeller(c("C. difficile" = "italic('C. difficile')", colorectal = "colorectal"), default = label_parsed)
   bk <- bind_rows(b_cd, b_cr) %>% filter(group %in% GL) %>%
     mutate(dis = factor(dis, c("C. difficile", "colorectal")), call = factor(call, names(C4_B)), grp = factor(group, GL),
@@ -1534,7 +1535,7 @@ fig4_bicob <- function() {
       scale_fill_manual(values = C4_B, guide = "none") +
       scale_x_continuous(if (last) "% of a sample's features" else NULL, breaks = c(0, 25, 50, 75, 100),
                          labels = if (last) c("0", "", "50", "", "100") else NULL, expand = c(0, 0)) +
-      scale_y_continuous(breaks = 1:2, labels = if (left) GL else NULL, expand = c(0, 0)) + coord_cartesian(ylim = c(0.45, 2.55)) +
+      scale_y_continuous(breaks = 1:2, labels = if (left) GLAB else NULL, expand = c(0, 0)) + coord_cartesian(ylim = c(0.45, 2.55)) +
       labs(y = if (!left) NULL else if (dz == "C. difficile") expression(bolditalic("C. difficile")) else "colorectal",
            title = LAY[[dz]][[ly]]) +
       theme(panel.grid = element_blank(), axis.line.y = element_blank(), axis.ticks.y = element_blank(),
@@ -1560,7 +1561,7 @@ fig4_bicob <- function() {
     g + geom_point(colour = fl, shape = 16, size = 0.4, alpha = 0.35, position = position_jitter(width = 0.18, height = 0, seed = 3)) +
       geom_boxplot(fill = fl, colour = INK, width = 0.62, linewidth = 0.3, outlier.shape = NA, alpha = 0.6, staplewidth = 0) +
       annotate("text", x = 1.5, y = Inf, label = m$lab, hjust = 0.5, vjust = 1.15, size = pt(F6), family = FONT, colour = INK2) +
-      scale_x_discrete(NULL, labels = if (last) GL else NULL) +
+      scale_x_discrete(NULL, labels = if (last) GLAB else NULL) +
       scale_y_continuous(YT[[met]], breaks = if (fo) c(0, 20, 40) else seq(-8, 8, 4),
                          labels = function(b) if (fo) ifelse(b >= 40, "≥40", b) else sub("^-", MINUS, format(b, trim = TRUE)),
                          expand = expansion(mult = c(0.04, 0.3))) +
