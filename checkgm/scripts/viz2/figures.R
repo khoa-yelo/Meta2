@@ -1640,63 +1640,48 @@ fig4_bicob <- function() {
 
 # ---- BICOB ageing figure: the six slope panels as a 3 x 2 grid, the two summary slopes stacked beside them
 fig6_bicob <- function() {
-  # the six genera of the stated rule (scripts/viz2/prep_select.py: 65+ vs 18-39 AUROC of the out-of-sample percentile,
-  # undetected = 0th percentile, within each of the six studies and averaged), per-study arm medians on the same footing;
-  # panels in the file's order (lower with age first, strongest first)
+  # every panel shows one quantity, the change from adults aged 18-39 to adults aged 65 and over within a study, one dot
+  # per study and a bar at the median of the six. (a) the six genera of the stated rule (scripts/viz2/prep_select.py),
+  # rows in the file's order (lower with age first, strongest first); (b) the two per-sample summaries, each in its unit
   ft <- read_csv(file.path(D, "sel_features.csv"), show_col_types = FALSE) %>% filter(panel == "age") %>% arrange(order)
-  keep <- ft$name
   ag <- read_csv(file.path(D, "sel_auroc_per_study.csv"), show_col_types = FALSE) %>% filter(panel == "age") %>%
-    left_join(select(ft, feature_id, name), by = "feature_id") %>%
-    rename(med_young = med_A, med_old = med_B) %>%
-    mutate(nm = sprintf('italic("%s")', name))
-  stopifnot(nrow(ag) == 36, !anyNA(ag$name))
-  o <- ag %>% distinct(name, nm) %>% mutate(name = factor(name, keep)) %>% arrange(name)
-  ag <- mutate(ag, nm = factor(nm, unique(o$nm)), col = ifelse(shift < 0, LOW, HIGH))
-  long <- ag %>% select(nm, study, col, `18-39` = med_young, `65+` = med_old) %>%
-    pivot_longer(c(`18-39`, `65+`), names_to = "arm", values_to = "pct") %>% mutate(x = ifelse(arm == "18-39", 1, 2))
-  # the shift is read on the axis, not printed: white rules every 10 points run across the screens and every other one
-  # is numbered; the screens' own edges (2.5, 25, 75, 97.5) are given by the caption
-  g <- ggplot(long, aes(x, pct, group = study)) +
-    annotate("rect", xmin = -Inf, xmax = Inf, ymin = 2.5, ymax = 97.5, fill = BAND) +
-    annotate("rect", xmin = -Inf, xmax = Inf, ymin = 25, ymax = 75, fill = IQR_B) +
-    annotate("segment", x = -Inf, xend = Inf, y = setdiff(seq(10, 90, 10), 50), yend = setdiff(seq(10, 90, 10), 50),
-             colour = "white", linewidth = 0.35) +
-    annotate("segment", x = -Inf, xend = Inf, y = 50, yend = 50, colour = MED, linewidth = 0.3) +
-    geom_line(aes(colour = col), linewidth = 0.5) + geom_point(aes(colour = col), size = 1.1) +
-    facet_wrap(~ nm, ncol = 3, labeller = label_parsed) +
+    inner_join(select(ft, feature_id, name), by = "feature_id")
+  stopifnot(nrow(ag) == 36, all(abs(ag$shift - (ag$med_B - ag$med_A)) < 1e-6))
+  ag <- mutate(ag, name = factor(name, rev(ft$name)))
+  md <- ag %>% group_by(name) %>% summarise(m = median(shift), .groups = "drop") %>% mutate(col = ifelse(m < 0, LOW, HIGH))
+  ag <- left_join(ag, select(md, name, col), by = "name")
+  g <- ggplot(ag, aes(shift, name)) +
+    geom_vline(xintercept = 0, colour = MED, linewidth = 0.35) +
+    geom_point(aes(colour = col), size = 1.3, alpha = 0.55, stroke = 0, position = position_jitter(height = 0.12, seed = 1)) +
+    geom_errorbar(data = md, aes(xmin = m, xmax = m, y = name, colour = col), inherit.aes = FALSE, width = 0.55, linewidth = 0.9,
+                  orientation = "y") +
     scale_colour_identity() +
-    scale_x_continuous(NULL, breaks = 1:2, labels = c("18–39", "65+"), expand = expansion(add = 0.3)) +
-    scale_y_continuous("median percentile of the reference population", limits = c(0, 100), expand = c(0, 0),
-                       breaks = seq(0, 100, 10), labels = ifelse(seq(0, 100, 10) %% 20 == 0, seq(0, 100, 10), "")) +
-    labs(tag = "a") +
-    theme(panel.grid = element_blank(), panel.spacing.x = unit(7, "pt"), panel.spacing.y = unit(5, "pt"),
-          strip.clip = "off", strip.text = element_text(size = F7, face = "plain", hjust = 0, colour = INK, margin = margin(1, 0, 1, 0)))
+    scale_x_continuous("change in median percentile, 65+ vs 18–39 (points)", breaks = seq(-40, 40, 10),
+                       labels = function(b) sub("^-", MINUS, b)) +
+    coord_cartesian(xlim = c(-38, 30)) + labs(y = NULL, tag = "a") +
+    theme(panel.grid.major.y = element_blank(), panel.grid.minor = element_blank(),
+          axis.text.y = element_text(face = "italic", colour = INK, size = F7), axis.ticks.y = element_blank())
   sm <- read_csv(file.path(D, "f6_metrics.csv"), show_col_types = FALSE) %>%
-    mutate(x = ifelse(arm == "young", 1, 2), y = ifelse(metric == "fraction outside", 100 * median, median))
-  au <- sm %>% distinct(metric, study, auroc_old) %>% group_by(metric) %>%
-    summarise(lo = min(auroc_old), hi = max(auroc_old), md = median(auroc_old), .groups = "drop")
-  # one plot per metric, its y axis titled with the metric and its unit; the AUROC (median and range over studies) is a
-  # 7 pt note in headroom above the lines, not a heading
-  YT6 <- c("deviation score" = "deviation score\n(log-odds)", "fraction outside" = "fraction outside\n(% of features)")
-  s_one <- function(met, last) {
-    d <- filter(sm, metric == met); a <- filter(au, metric == met); stopifnot(nrow(a) == 1)
-    ggplot(d, aes(x, y, group = study)) +
-      geom_line(colour = if (met == "deviation score") ACC else ACC_L, linewidth = 0.5) +
-      geom_point(colour = if (met == "deviation score") ACC else ACC_L, size = 1.1) +
-      annotate("text", x = 1.5, y = Inf, label = sprintf("AUROC %.2f\n(%.2f–%.2f)", a$md, a$lo, a$hi), vjust = 1.1,
-               size = pt(F6), family = FONT, colour = INK2, lineheight = 0.9) +
-      scale_x_continuous(NULL, breaks = 1:2, labels = if (last) c("18–39", "65+") else NULL, expand = expansion(add = 0.3)) +
-      # no breaks in the headroom that carries the note
-      scale_y_continuous(YT6[[met]], breaks = function(l) { b <- scales::breaks_pretty()(l); b[b <= max(d$y) + 1e-9] },
-                         labels = function(b) sub("^-", MINUS, format(b, trim = TRUE)),
-                         expand = expansion(mult = c(0.06, 0.4))) +
+    mutate(y = ifelse(metric == "fraction outside", 100 * median, median)) %>%
+    select(metric, study, arm, y, auroc_old) %>% pivot_wider(names_from = arm, values_from = y) %>% mutate(d = old - young)
+  stopifnot(nrow(sm) == 12, !anyNA(sm$d))
+  YT6 <- c("deviation score" = "change in deviation score\n(log-odds)", "fraction outside" = "change in fraction outside\n(% of features)")
+  s_one <- function(met) {
+    d <- filter(sm, metric == met)
+    ggplot(d, aes(1, d)) + geom_hline(yintercept = 0, colour = MED, linewidth = 0.35) +
+      geom_point(colour = ACC, size = 1.3, alpha = 0.55, stroke = 0, position = position_jitter(width = 0.08, seed = 1)) +
+      geom_errorbar(aes(ymin = median(d), ymax = median(d)), width = 0.4, colour = ACC, linewidth = 0.9) +
+      # the AUROC (median over studies) as a note under the strip, where the x axis would be named
+      scale_x_continuous(sprintf("AUROC %.2f", median(d$auroc_old)), breaks = NULL, limits = c(0.6, 1.4)) +
+      scale_y_continuous(YT6[[met]], labels = function(b) sub("^-", MINUS, format(b, trim = TRUE)),
+                         expand = expansion(mult = 0.08)) +
       theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
-            axis.ticks.x = if (last) element_line(colour = AXIS, linewidth = 0.3) else element_blank(),
-            axis.title.y = element_text(size = F7, colour = INK, lineheight = 0.95), plot.margin = margin(2, 4, 4, 2))
+            axis.title.y = element_text(size = F7, colour = INK, lineheight = 0.95),
+            axis.title.x = element_text(size = F6, colour = INK2))
   }
-  g2 <- (s_one("deviation score", FALSE) + labs(tag = "b")) / s_one("fraction outside", TRUE)
-  p <- (g | g2) + plot_layout(widths = c(3, 1.2)) & TAG_B
-  save_fig(p, "fig6", BW, 3.3)
+  p <- (g | (s_one("deviation score") + labs(tag = "b")) | s_one("fraction outside")) +
+    plot_layout(widths = c(3, 0.75, 0.75)) & TAG_B
+  save_fig(p, "fig6", BW, 2.1)
 }
 
 # ---- BICOB Hadza figure: (a) fraction outside, (b) the 17 countries as columns rather than rows, (c) the Fig. 3 geometry
