@@ -1533,9 +1533,15 @@ cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG ca
   g
 }
 
-# ---- BICOB Fig. 3: two diseases. The per-feature rows (c, d) are the rule's top k per layer: C. difficile 8 families,
-# colorectal cancer 6 families (sel_rows above); beneath each, the top 5 gene-family categories (cat_panel_b).
+# ---- BICOB Fig. 3: three diseases, ordered from the grossest disruption to the subtlest: C. difficile infection (one
+# cohort, assembly pipeline), inflammatory bowel disease (one cohort, HMP_2019, read pipeline) and colorectal cancer
+# (nine cohorts, read pipeline). The per-feature rows (c-e) are the rule's top k families (KF below, a prefix of the k
+# that prep_select.py ranked, so the rows are the same rule's, only fewer); beneath, the top KC gene-family categories
+# of each disease (f, cat_panel_b).
 fig4_bicob <- function() {
+  KF <- c(cdi = 6, ibd = 5, crc = 5)                                  # families drawn per disease
+  KC <- 4                                                             # gene-family categories per disease
+  HAB <- 1.7; HCAT <- 1.2; HTOT <- 5.58                              # heights (in): (a, b), (f), figure
   # one-line names for the function rows, so that a row is one line high at 122 mm (the caption gives the full names)
   SHORT <- c("thiamin formation from pyrithiamine and oxythiamine (yeast)" = "thiamin formation (yeast)",
              "L-isoleucine biosynthesis I (from threonine)" = "L-isoleucine biosynthesis I",
@@ -1543,49 +1549,65 @@ fig4_bicob <- function() {
              "3-oxo-5-alpha-steroid 4-dehydrogenase 1" = "3-oxo-5α-steroid 4-dehydrogenase",
              "4,4'-dithiodibutanoate disulfide reductase" = "dithiodibutanoate reductase",
              "UDP-N-acetylmuramate L-alanyl-gamma-D-glutamyl-meso-diaminopimelate ligase" = "UDP-MurNAc-tripeptide ligase (Mpl)")
-  A <- sel_rows("cdi", "patients", SHORT); B <- sel_rows("crc", "patients", SHORT)
-  stopifnot(A$n_p == 56, A$n_c == 14, nrow(A$ft) == 12, nrow(B$ft) == 12)
-  # row labels at the 7 pt floor and a slightly taller layer-label row
-  BXc <- 1.3; KC <- 5                                                 # KC gene-family categories per disease
+  # the rule's top k families: sel_features.csv holds the top 6-8 by rank; the drawn rows are those of rank <= k, in the
+  # file's row order (lower in cases first, strongest first within each direction)
+  topk <- function(S, k) {
+    keep <- S$ft %>% filter(block == "bacterial families", rank <= k) %>% pull(name)
+    stopifnot(length(keep) == k)
+    S$sh <- S$sh %>% filter(block == "bacterial families", name %in% keep) %>%
+      mutate(name = factor(as.character(name), intersect(levels(name), keep)))
+    S$ital <- keep; S
+  }
+  A <- sel_rows("cdi", "patients", SHORT); I <- sel_rows("ibd", "patients", SHORT); B <- sel_rows("crc", "patients", SHORT)
+  stopifnot(A$n_p == 56, A$n_c == 14, I$n_p == 62, I$n_c == 20, nrow(A$ft) == 12, nrow(I$ft) == 12, nrow(B$ft) == 12)
+  A <- topk(A, KF[["cdi"]]); I <- topk(I, KF[["ibd"]]); B <- topk(B, KF[["crc"]])
+  # row labels at the 7 pt floor
+  BXc <- 1.3
   f3_share_b <- function(...) get("f3_share_b", envir = globalenv())(..., fy = F6, BX = BXc)
-  a1 <- f3_share_b(A$sh, "patients", "bacterial families", A$ital,
-                   bquote(bold(bolditalic("C. difficile")*" infection")), xnum = FALSE,
-                   heads = sprintf(c("cases (%d)", "controls (%d)"), c(A$n_p, A$n_c))) + labs(tag = "c") + TAG_IN
-  b1 <- f3_share_b(B$sh, "patients", "bacterial families", B$ital, "colorectal cancer",
-                   "% of samples in each call", heads = sprintf(c("cases (%d)", "controls (%d)"), c(B$n_p, B$n_c))) +
-    labs(tag = "d") + TAG_IN
-  # (e) the gene families of both diseases by KEGG category, side by side, names over the boxes
+  hd <- function(S) sprintf(c("cases (%d)", "controls (%d)"), c(S$n_p, S$n_c))
+  c1 <- f3_share_b(A$sh, "patients", "bacterial families", A$ital,
+                   bquote(bold(bolditalic("C. difficile")*" infection")), xnum = FALSE, heads = hd(A)) + labs(tag = "c") + TAG_IN
+  d1 <- f3_share_b(I$sh, "patients", "bacterial families", I$ital, "IBD", xnum = FALSE, heads = hd(I)) + labs(tag = "d") + TAG_IN
+  e1 <- f3_share_b(B$sh, "patients", "bacterial families", B$ital, "colorectal cancer",
+                   "% of samples in each call", heads = hd(B)) + labs(tag = "e") + TAG_IN
+  # (f) the gene families of each disease by KEGG category, three narrow columns side by side, names over the boxes
   XL <- "AUROC of each gene family (cases vs controls)"
-  e1 <- cat_panel_b("cdi", KC, XL, bquote(bolditalic("C. difficile")*bold(" infection")), above = TRUE) + labs(tag = "e") + TAG_IN +
-    theme(plot.title = element_text(margin = margin(0, 0, 2, 13)))
-  e2 <- cat_panel_b("crc", KC, XL, "colorectal cancer", above = TRUE) + theme(plot.margin = margin(2, 8, 2, 14))
+  f1 <- cat_panel_b("cdi", KC, XL, bquote(bolditalic("C. difficile")*bold(" infection")), above = TRUE) + labs(tag = "f") + TAG_IN +
+    theme(plot.title = element_text(margin = margin(0, 0, 2, 13)), plot.margin = margin(2, 6, 2, 2))
+  f2 <- cat_panel_b("ibd", KC, XL, "IBD", above = TRUE) + theme(plot.margin = margin(2, 6, 2, 8))
+  f3 <- cat_panel_b("crc", KC, XL, "colorectal cancer", above = TRUE) + theme(plot.margin = margin(2, 6, 2, 8))
   key1 <- key_fill_b()
   # (a) every assessed feature and (b) the two per-sample summaries, on one set of rows
   b_cd <- read_csv(file.path(D, "f3_breakdown_cdi.csv"), show_col_types = FALSE) %>%
     mutate(dis = "C. difficile", group = recode(group, "C. difficile patients" = "patients"))
   # colorectal: the taxonomy rows of prep.py's breakdown, and gene families (HUMAnN KOs, prep_select.py) in place of its
-  # pathways, so that the functional layer is gene families in both diseases, as in (c, d)
+  # pathways, so that the functional layer is gene families in every disease, as in (c-e)
   b_cr <- bind_rows(read_csv(file.path(D, "f3_breakdown_crc.csv"), show_col_types = FALSE) %>% filter(block == "bacterial families"),
                     read_csv(file.path(D, "sel_breakdown_crc_ko.csv"), show_col_types = FALSE)) %>%
     mutate(dis = "colorectal", group = recode(group, "CRC patients" = "patients"))
+  # IBD: families and HUMAnN KOs, computed the same way (prep_select.py)
+  b_ib <- read_csv(file.path(D, "sel_breakdown_ibd.csv"), show_col_types = FALSE) %>%
+    mutate(dis = "IBD", group = recode(group, "IBD patients" = "patients"))
+  DZ <- c("C. difficile", "IBD", "colorectal")
   # patients and controls only: the reference adults' expectation is the dashed 5 % line of (b)
   GL <- c("controls", "patients")
   GLAB <- c("controls", "cases")   # displayed as cases/controls, the paper's terms
-  DL <- as_labeller(c("C. difficile" = "italic('C. difficile')", colorectal = "colorectal"), default = label_parsed)
-  bk <- bind_rows(b_cd, b_cr) %>% filter(group %in% GL) %>%
-    mutate(dis = factor(dis, c("C. difficile", "colorectal")), call = factor(call, names(C4_B)), grp = factor(group, GL),
+  bk <- bind_rows(b_cd, b_ib, b_cr) %>% filter(group %in% GL) %>%
+    mutate(dis = factor(dis, DZ), call = factor(call, names(C4_B)), grp = factor(group, GL),
            lay = ifelse(block == "bacterial families", "tax", "fun")) %>%
     group_by(dis, lay, grp) %>% arrange(call, .by_group = TRUE) %>% mutate(x1 = cumsum(share), x0 = x1 - share) %>% ungroup()
-  # the functional layer is gene families in both: eggNOG KOs for C. difficile (assembly pipeline), HUMAnN KOs for
-  # colorectal cancer (read pipeline); each disease is its own plot, with its own column heads
-  LAY <- list("C. difficile" = c(tax = "taxonomy (family)", fun = "gene families"),
-              colorectal = c(tax = "taxonomy (family)", fun = "gene families"))
+  stopifnot(nrow(bk) == 3 * 2 * 2 * 4)
+  # the functional layer is gene families in all three: eggNOG KOs for C. difficile (assembly pipeline), HUMAnN KOs for
+  # IBD and colorectal cancer (read pipeline); each disease is its own plot, with its own column heads
+  LAY <- c(tax = "taxonomy (family)", fun = "gene families")
   stopifnot(all(filter(bk, lay == "fun")$block == "gene families"))
   # no values printed in the bars: they are read on the axis, whose 25 % grid runs behind the bars
   # one plain plot per disease and layer rather than facets: patchwork counts a facet's axes and strips as part of its
   # panel, which would set the boxes of (b) against the bars' axis numbers instead of against the bars. The layer is
-  # the plot's title, and the disease the y-axis title of the left column, reading upwards beside its two rows.
-  a_one <- function(dz, ly, last) {
+  # the plot's title (first row only), and the disease the y-axis title of the left column, reading upwards beside its rows.
+  # abbreviated (the caption expands them): a row of three is too short for "C. difficile" or "colorectal" set upright
+  YD <- list("C. difficile" = "CDI", IBD = "IBD", colorectal = "CRC")
+  a_one <- function(dz, ly, first, last) {
     d <- filter(bk, dis == dz, lay == ly); left <- ly == "tax"
     ggplot(d) +
       geom_vline(xintercept = c(25, 50, 75), colour = "#C8C8C8", linewidth = 0.35) +
@@ -1594,28 +1616,31 @@ fig4_bicob <- function() {
       scale_x_continuous(if (last) "% of a sample's features" else NULL, breaks = c(0, 25, 50, 75, 100),
                          labels = if (last) c("0", "", "50", "", "100") else NULL, expand = c(0, 0)) +
       scale_y_continuous(breaks = 1:2, labels = if (left) GLAB else NULL, expand = c(0, 0)) + coord_cartesian(ylim = c(0.45, 2.55)) +
-      labs(y = if (!left) NULL else if (dz == "C. difficile") expression(bolditalic("C. difficile")) else "colorectal",
-           title = if (last) NULL else LAY[[dz]][[ly]]) +
+      labs(y = if (left) YD[[dz]] else NULL, title = if (first) LAY[[ly]] else NULL) +
       theme(panel.grid = element_blank(), axis.line.y = element_blank(), axis.ticks.y = element_blank(),
             axis.ticks.x = if (last) element_line(colour = AXIS, linewidth = 0.3) else element_blank(),
             plot.title = element_text(size = F6, face = "bold", colour = INK2, margin = margin(1, 0, 2, 0)),
             plot.title.position = "panel",
-            # bottom-aligned and at the 7 pt floor, so that it stays clear of the tag "a" in the corner above it
-            axis.title.y = element_text(size = F6, face = "bold", colour = INK2, hjust = 0, margin = margin(0, 3, 0, 0)),
+            # centred on its rows, at the 7 pt floor
+            axis.title.y = element_text(size = F6, face = "bold", colour = INK2, hjust = 0.5, margin = margin(0, 3, 0, 0)),
             axis.text.y = element_text(size = F7, colour = INK),
             plot.margin = margin(2, if (left) 14 else 4, 2, 2))
   }
-  mt <- read_csv(file.path(D, "f3_metrics.csv"), show_col_types = FALSE) %>% filter(group %in% GL) %>%
-    mutate(grp = factor(group, GL), dis = factor(dis, c("C. difficile", "colorectal")),
+  mt <- bind_rows(read_csv(file.path(D, "f3_metrics.csv"), show_col_types = FALSE),
+                  read_csv(file.path(D, "sel_ibd_metrics.csv"), show_col_types = FALSE)) %>% filter(group %in% GL) %>%
+    mutate(grp = factor(group, GL), dis = factor(dis, DZ),
            y = ifelse(metric == "fraction outside", 100 * pmin(value, FO_CAP), value))
-  ma <- read_csv(file.path(D, "f3_metrics_auroc.csv"), show_col_types = FALSE) %>% mutate(lab = sprintf("AUROC %.2f", auroc))
+  stopifnot(!anyNA(mt$dis))
+  ma <- bind_rows(read_csv(file.path(D, "f3_metrics_auroc.csv"), show_col_types = FALSE),
+                  read_csv(file.path(D, "sel_ibd_metrics_auroc.csv"), show_col_types = FALSE)) %>%
+    mutate(lab = sprintf("AUROC %.2f", auroc))
   # vertical boxes, groups along x and the metric in its own unit on y; the AUROC is a 7 pt note in the top corner,
   # in headroom added above the data. Fraction outside is capped at 40 % (the top label reads "≥40").
   YT <- c("deviation score" = "deviation score\n(log-odds)", "fraction outside" = "fraction outside\n(% of features)")
   b_one <- function(dz, met, last) {
     d <- filter(mt, dis == dz, metric == met); m <- filter(ma, dis == dz, metric == met); stopifnot(nrow(m) == 1)
     fo <- met == "fraction outside"; fl <- if (fo) ACC_L else ACC
-    g <- ggplot(d, aes(x = factor(grp, rev(GL)), y = y))   # cases left, controls right, as in (c, d)
+    g <- ggplot(d, aes(x = factor(grp, rev(GL)), y = y))   # cases left, controls right, as in (c-e)
     if (fo) g <- g + geom_hline(yintercept = 5, colour = MUTED, linewidth = 0.35, linetype = "22")
     g + geom_point(colour = fl, shape = 16, size = 0.4, alpha = 0.35, position = position_jitter(width = 0.18, height = 0, seed = 3)) +
       geom_boxplot(fill = fl, colour = INK, width = 0.62, linewidth = 0.3, outlier.shape = NA, alpha = 0.6, staplewidth = 0) +
@@ -1626,27 +1651,28 @@ fig4_bicob <- function() {
                          expand = expansion(mult = c(0.04, 0.36))) +
       theme(panel.grid.major.x = element_blank(), panel.grid.minor = element_blank(),
             axis.ticks.x = if (last) element_line(colour = AXIS, linewidth = 0.3) else element_blank(),
-            # the group names stand upright, as the country names of the Hadza figure do: the boxes are too narrow for
-            # "controls" and "patients" side by side
-            # level, as "cases" is short enough to sit beside "controls"; the height saved goes to the 24 rows of (c, d)
+            # level, as "cases" is short enough to sit beside "controls"
             axis.text.x = element_text(size = F7, colour = INK),
             axis.title.y = element_text(size = F7, colour = INK),
             plot.margin = margin(2, 2, 2, 6))
   }
   # the summaries (a, b) first, one row per disease so that each box pair sits level with its bars; then the
-  # per-feature bars (c, d) across the full width, each disease's taxonomy rows (8 and 6) over its top KC gene-family
-  # categories, heights following the row counts plus label and axis rows, and the fill key shared by (a), (c), (d)
-  ab <- (a_one("C. difficile", "tax", FALSE) + labs(tag = "a") + TAG_IN) + a_one("C. difficile", "fun", FALSE) +
-    (b_one("C. difficile", "deviation score", FALSE) + labs(tag = "b") + TAG_IN) + b_one("C. difficile", "fraction outside", FALSE) +
-    a_one("colorectal", "tax", TRUE) + a_one("colorectal", "fun", TRUE) +
-    b_one("colorectal", "deviation score", TRUE) + b_one("colorectal", "fraction outside", TRUE) +
-    plot_layout(ncol = 4, widths = c(0.65, 0.65, 0.6, 0.6), axis_titles = "collect")
-  # (c, d) hold taxonomy only, so their rows need no layer label: the family names and the caption carry it
-  bars <- wrap_plots(a1, b1, ncol = 1, heights = c(8, 6))
-  cats <- (e1 | e2) + plot_layout(axis_titles = "collect_x")
+  # per-feature bars (c-e) across the full width, heights following the row counts, the fill key shared by (a), (c-e),
+  # and the KC gene-family categories of each disease (f)
+  row_ab <- function(dz, first, last) {
+    r <- list(a_one(dz, "tax", first, last), a_one(dz, "fun", first, last),
+              b_one(dz, "deviation score", last), b_one(dz, "fraction outside", last))
+    if (first) { r[[1]] <- r[[1]] + labs(tag = "a") + TAG_IN; r[[3]] <- r[[3]] + labs(tag = "b") + TAG_IN }
+    r
+  }
+  ab <- wrap_plots(c(row_ab("C. difficile", TRUE, FALSE), row_ab("IBD", FALSE, FALSE), row_ab("colorectal", FALSE, TRUE)),
+                   ncol = 4, widths = c(0.65, 0.65, 0.6, 0.6)) + plot_layout(axis_titles = "collect")
+  # (c-e) hold taxonomy only, so their rows need no layer label: the family names and the caption carry it
+  bars <- wrap_plots(c1, d1, e1, ncol = 1, heights = unname(KF))
+  cats <- (f1 | f2 | f3) + plot_layout(axis_titles = "collect_x")
   p <- wrap_elements(full = ab) / wrap_elements(full = bars) / key1 / wrap_elements(full = cats) +
-    plot_layout(heights = unit(c(1.54, 1, 10, 1.55), c("in", "null", "pt", "in")))
-  save_fig(p, "fig4", BW, 5.64)
+    plot_layout(heights = unit(c(HAB, 1, 10, HCAT), c("in", "null", "pt", "in")))
+  save_fig(p, "fig4", BW, HTOT)
 }
 
 # ---- BICOB ageing figure: the six slope panels as a 3 x 2 grid, the two summary slopes stacked beside them

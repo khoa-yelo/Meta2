@@ -23,7 +23,7 @@ population, study-weighted (prevalence_weighted of the shipped bundle of that pi
 of the comparison: at least one sample of each study has a percentile or a call for it.
 
 Per-sample tables: the ones the panels already use (s8 leave-one-study-out scores for C. difficile; s12
-out-of-sample scores for colorectal cancer, the Hadza study and ageing).
+out-of-sample scores for colorectal cancer, inflammatory bowel disease (HMP_2019), the Hadza study and ageing).
 
 Writes figures/v2/data/sel_*.csv. Only the *_bicob functions of figures.R read them.
 """
@@ -216,16 +216,69 @@ ma = pd.DataFrame({"sample": ag.sample_key, "study": ag.study, "group": np.where
 assert ma.study.nunique() == 6
 run("age", {"taxonomy_genus": load(DB, ma["sample"], "taxonomy_genus")}, ma, [("taxonomy_genus", BB, 6, "genera")])
 
+# ---- inflammatory bowel disease: HMP_2019 (iHMP IBDMDB) of the read pipeline, 62 cases and 20 controls, s12
+# out-of-sample scores, family taxonomy and HUMAnN KOs as for colorectal cancer. One study, so each mean AUROC is that
+# study's AUROC. Appended after the other comparisons so that their rows of every sel_*.csv are unchanged. The 20
+# controls are every case_control control of the study, as for colorectal cancer; 11 of them are children (6-17 y),
+# outside the benchmark's adult stratum, and are therefore absent from the deviation-score rows below (9 controls).
+mi = mB[(mB.role == "case_control") & (mB.study == "HMP_2019")][["sample", "study", "is_healthy"]].drop_duplicates("sample").copy()
+mi["group"] = np.where(mi.is_healthy, "controls", "IBD patients"); mi["grp"] = np.where(mi.is_healthy, "A", "B"); mi = mi.drop(columns="is_healthy")
+assert mi.grp.value_counts().to_dict() == {"B": 62, "A": 20}, mi.grp.value_counts()
+run("ibd", {"taxonomy_family": load(DB, mi["sample"], "taxonomy_family"), "ko_humann": load_prev(DB, mi["sample"], "ko_humann", BB)}, mi,
+    [("taxonomy_family", BB, 6, "bacterial families"), ("ko_humann", BB, 6, "gene families")])
+# Fig. 3a breakdown, computed as sel_breakdown_crc_ko.csv (and prep.py's f3_breakdown_crc.csv for families) from the s12
+# summaries: per sample the share of assessed + missing features in each call, averaged over a group's samples
+_sI = pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet", filters=[("layer", "in", ["taxonomy_family", "ko_humann"])])
+_bi = []
+for layer, blk in (("taxonomy_family", "bacterial families"), ("ko_humann", "gene families")):
+    L_ = _sI[_sI.layer == layer]
+    for g, ids in (("IBD patients", mi.loc[mi.grp == "B", "sample"]), ("controls", mi.loc[mi.grp == "A", "sample"]),
+                   ("reference adults", mB.drop_duplicates("sample").loc[lambda m: m.role == "reference_pool", "sample"])):
+        d = L_[L_["sample"].isin(set(ids))]; tot = d.n_assessed + d.n_missing
+        sh = pd.DataFrame({"below": d.n_low_raw / tot, "above": d.n_high_raw / tot, "absent": d.n_missing / tot,
+                           "within": (d.n_assessed - d.n_low_raw - d.n_high_raw) / tot})
+        for c in ["below", "above", "absent", "within"]:
+            _bi.append({"block": blk, "group": g, "call": c, "share": sh[c].mean(), "n_samples": len(d),
+                        "n_features_median": float(tot.median())})
+pd.DataFrame(_bi).to_csv(f"{OUT}/sel_breakdown_ibd.csv", index=False)
+# Fig. 3b: the two per-sample summaries as prep.py builds f3_metrics.csv for colorectal cancer. Deviation score: the
+# read model refitted without the sample's study (results/s16/loso_predictions_B_pct.parquet); fraction outside:
+# species, work/s12/B/oos_summaries.parquet; both on the benchmark's samples of HMP_2019 (62 cases, the 9 adult
+# controls), so the AUROCs are the benchmark's (f3_auroc.csv). Reference adults carry the fraction outside only.
+_R16 = pd.read_parquet(f"{P}/results/s16/loso_predictions_B_pct.parquet").query("study == 'HMP_2019'").set_index("sample")
+_foI = pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet", filters=[("layer", "==", "taxonomy_species")]).set_index("sample").frac_outside_raw
+_gI = {1: "patients", 0: "controls"}
+_ref = list(mB.drop_duplicates("sample").loc[lambda m: m.role == "reference_pool", "sample"])
+im = pd.concat([pd.DataFrame({"dis": "IBD", "metric": "deviation score", "group": _R16.y.map(_gI), "study": "HMP_2019",
+                              "sample": _R16.index, "value": _R16.score}),
+                pd.DataFrame({"dis": "IBD", "metric": "fraction outside", "group": _R16.y.map(_gI), "study": "HMP_2019",
+                              "sample": _R16.index, "value": _foI.reindex(_R16.index).to_numpy()}),
+                pd.DataFrame({"dis": "IBD", "metric": "fraction outside", "group": "reference adults", "study": None,
+                              "sample": _ref}).assign(value=lambda d: d["sample"].map(_foI))], ignore_index=True).dropna(subset=["value"])
+assert _R16.y.value_counts().to_dict() == {1: 62, 0: 9} and set(_R16.index) <= set(mi["sample"])
+im.to_csv(f"{OUT}/sel_ibd_metrics.csv", index=False)
+_bm = pd.read_csv(f"{OUT}/f3_auroc.csv").query("study == 'HMP_2019' and pipeline == 'Read pipeline (14 studies)'").set_index("method").auroc
+_ia = []
+for met, d in im[im.group != "reference adults"].groupby("metric"):
+    a = roc_auc_score((d.group == "patients").astype(int), d.value)   # one study: the median of studies is this AUROC
+    _ia.append({"dis": "IBD", "metric": met, "auroc": a, "n_studies": 1,
+                "auroc_benchmark": _bm["checkGM deviation score" if met == "deviation score" else met]})
+_ia = pd.DataFrame(_ia); assert (_ia.auroc - _ia.auroc_benchmark).abs().max() < 0.005, _ia
+_ia.to_csv(f"{OUT}/sel_ibd_metrics_auroc.csv", index=False)
+print(_ia.round(3).to_string(index=False))
+print(im.groupby(["metric", "group"]).value.agg(["size", "median"]).round(3))
+
 F = pd.concat(FEAT, ignore_index=True)
 F.drop(columns=["strength"]).to_csv(f"{OUT}/sel_features.csv", index=False)
 pd.concat(RANK, ignore_index=True).to_csv(f"{OUT}/sel_ranking.csv", index=False)   # every eligible feature, ranked
 pd.concat(AUC, ignore_index=True).to_csv(f"{OUT}/sel_auroc_per_study.csv", index=False)
 Pp = pd.concat(PER, ignore_index=True)
-for pn in ["cdi", "crc", "hadza"]:
+for pn in ["cdi", "crc", "hadza", "ibd"]:
     Pp[Pp.panel == pn].drop(columns="panel").to_csv(f"{OUT}/sel_{pn}_samples.csv", index=False)
-pd.concat([mc.assign(panel="cdi"), mr.assign(panel="crc"), mh.assign(panel="hadza"), ma.assign(panel="age")]) \
+pd.concat([mc.assign(panel="cdi"), mr.assign(panel="crc"), mh.assign(panel="hadza"), ma.assign(panel="age"),
+           mi.assign(panel="ibd")]) \
   .to_csv(f"{OUT}/sel_meta.csv", index=False)
-print("written sel_features.csv, sel_auroc_per_study.csv, sel_{cdi,crc,hadza}_samples.csv, sel_meta.csv")
+print("written sel_features.csv, sel_auroc_per_study.csv, sel_{cdi,crc,hadza,ibd}_samples.csv, sel_meta.csv")
 
 # ---- gene-family categories (BICOB Figs. 3c, 3d, 5c). Every eligible KO of a comparison (the rows of sel_ranking.csv,
 # i.e. the eligibility filters and the per-feature mean AUROC above) is placed in its KEGG BRITE ko00001 level-2
@@ -251,7 +304,7 @@ for l1 in json.load(open(f"{P}/staging/kegg/ko00001.json"))["children"]:
             for k in l3.get("children", []):
                 CAT.setdefault(k["name"].split()[0], set()).add(nm2)
 Rk = pd.concat(RANK, ignore_index=True)
-CMP = {"cdi": "ko_eggnog", "crc": "ko_humann", "hadza": "ko_eggnog"}
+CMP = {"cdi": "ko_eggnog", "crc": "ko_humann", "hadza": "ko_eggnog", "ibd": "ko_humann"}
 mem, cats = [], []
 for pn, ly in CMP.items():
     r = Rk[(Rk.panel == pn) & (Rk.layer == ly)]
