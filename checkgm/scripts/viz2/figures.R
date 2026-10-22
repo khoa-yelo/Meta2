@@ -1257,36 +1257,41 @@ lab_b <- function(ital, width = 26) function(br) {
   else stringr::str_wrap(br, width)
 }
 
-# one row per feature, two thin touching stacked bars on one 0-100 % axis: the group (upper) and its controls (lower), each
-# split into the share of samples in each call (C4_B order). The bars are compared by length against the axis, whose
-# 25 % grid runs behind them and shows in the gaps between rows, so no value is printed. The two bars are named once,
-# at the right of the top row (`who`). `sh` comes from f3_rows(); its name levels give the row order (last on top).
-f3_share_b <- function(sh, pat, blk, ital, title = NULL, xlab = NULL, xnum = TRUE, wrap = 40, who = NULL, H = 0.16, Y = 0.16) {
+# one row per feature and one stacked bar per group, in two columns side by side: the group (left) and its controls
+# (right), each a facet with its own 0-100 % axis, split into the share of samples in each call (C4_B order). The bars
+# are compared by length against the axis, whose 25 % grid runs behind them, so no value is printed. The column heads
+# (`heads`, the group then the controls) are drawn as bold strips over the first block only. `sh` comes from f3_rows();
+# its name levels give the row order (last on top).
+f3_share_b <- function(sh, pat, blk, ital, title = NULL, xlab = NULL, xnum = TRUE, wrap = 40, heads = NULL, H = 0.31, fy = F7) {
   lv <- levels(droplevels(filter(sh, block == blk))$name)
   d <- filter(sh, block == blk) %>% mutate(c4 = factor(c4, names(C4_B)), yy = match(as.character(name), lv),
-                                           yc = yy + ifelse(group == pat, Y, -Y)) %>%
+                                           col = factor(ifelse(group == pat, "pat", "ctrl"), c("pat", "ctrl"))) %>%
     group_by(name, group) %>% arrange(c4, .by_group = TRUE) %>% mutate(x1 = cumsum(share), x0 = x1 - share) %>% ungroup()
-  stopifnot(!anyNA(d$yy), all(abs(d %>% group_by(name, group) %>% summarise(s = sum(share), .groups = "drop") %>% pull(s) - 1) < 1e-9))
-  fr <- distinct(d, yy, yc)
-  g <- ggplot(d) +
+  stopifnot(!anyNA(d$yy), nlevels(droplevels(d$col)) == 2,
+            all(abs(d %>% group_by(name, group) %>% summarise(s = sum(share), .groups = "drop") %>% pull(s) - 1) < 1e-9))
+  fr <- distinct(d, yy, col)
+  hl <- if (is.null(heads)) c(pat = "", ctrl = "") else c(pat = heads[[1]], ctrl = heads[[2]])
+  ggplot(d) +
     annotate("segment", x = c(25, 50, 75), xend = c(25, 50, 75), y = 0.5, yend = length(lv) + 0.5, colour = "#D2D2D2", linewidth = 0.3) +
-    geom_rect(aes(xmin = 100 * x0, xmax = 100 * x1, ymin = yc - H, ymax = yc + H, fill = c4), colour = NA) +
+    geom_rect(aes(xmin = 100 * x0, xmax = 100 * x1, ymin = yy - H, ymax = yy + H, fill = c4), colour = NA) +
     # an outline round each bar, so the white "not detected" remainder still reads as part of it
-    geom_rect(data = fr, aes(xmin = 0, xmax = 100, ymin = yc - H, ymax = yc + H), fill = NA, colour = AXIS, linewidth = 0.25)
-  if (!is.null(who)) g <- g + annotate("text", x = 101.2, y = length(lv), label = who, vjust = c(-0.2, 1.2), hjust = 0,
-                                       size = pt(F7), family = FONT, colour = INK2)
-  g + scale_fill_manual(values = C4_B, guide = "none") +
+    geom_rect(data = fr, aes(xmin = 0, xmax = 100, ymin = yy - H, ymax = yy + H), fill = NA, colour = AXIS, linewidth = 0.25) +
+    facet_wrap(~col, nrow = 1, labeller = as_labeller(hl)) +
+    scale_fill_manual(values = C4_B, guide = "none") +
     scale_y_continuous(breaks = seq_along(lv), labels = lab_b(ital, wrap)(lv), expand = c(0, 0)) +
-    scale_x_continuous(xlab, breaks = seq(0, 100, 25), labels = if (xnum) function(b) paste0(b, "%") else NULL, expand = c(0, 0)) +
+    scale_x_continuous(xlab, breaks = seq(0, 100, 25), labels = if (xnum) c("0", "", "50", "", "100%") else NULL, expand = c(0, 0)) +
     coord_cartesian(xlim = c(0, 100), ylim = c(0.5, length(lv) + 0.5), expand = FALSE, clip = "off") +
     labs(y = NULL, title = title) +
     theme(panel.grid = element_blank(), axis.line = element_blank(), axis.ticks.y = element_blank(),
-          axis.text.y = element_text(size = F7, colour = INK, lineheight = 0.9),
-          plot.title = element_text(size = F8, face = "bold", hjust = 0, margin = margin(0, 0, 3, 13)),
+          axis.text.y = element_text(size = fy, colour = INK, lineheight = 0.9),
+          # with column heads, the title shares their row (over the row labels) instead of taking a row of its own
+          plot.title = element_text(size = F8, face = "bold", hjust = 0, margin = margin(0, 0, if (is.null(heads)) 3 else -10, 13)),
+          strip.text = if (is.null(heads)) element_blank() else element_text(size = F8, face = "bold", colour = INK, hjust = 0.5, margin = margin(1, 0, 2, 0)),
+          panel.spacing.x = unit(20, "pt"),
           axis.ticks.x = if (xnum) element_line(colour = AXIS, linewidth = 0.3) else element_blank(),
           axis.ticks.length.x = unit(if (xnum) 2 else 0, "pt"),
           axis.text.x = element_text(size = F7, colour = INK2), axis.title.x = element_text(size = F8),
-          plot.margin = margin(2, 34, 2, 2))
+          plot.margin = margin(2, 8, 2, 2))
 }
 f3_bars_b <- function(sh, lab, blk, heads, xlab, OFF = 158, xr = 380) {
   lv <- levels(droplevels(filter(sh, block == blk))$name)
@@ -1465,8 +1470,8 @@ fig4_bicob <- function() {
   shc <- shn(shc); cdd <- shn(cdd)
   stopifnot(I$n_case == 56, I$n_ctrl == 14)
   a1 <- f3_share_b(shc, "patients", "bacterial families", I$ital,
-                   bquote(bold(bolditalic("C. difficile")*": "*.(I$n_case)*" patients, "*.(I$n_ctrl)*" controls")), xnum = FALSE,
-                   who = c("patients", "controls")) + labs(tag = "c") + TAG_IN
+                   bquote(bold(bolditalic("C. difficile")*" infection")), xnum = FALSE,
+                   heads = sprintf(c("patients (%d)", "controls (%d)"), c(I$n_case, I$n_ctrl))) + labs(tag = "c") + TAG_IN
   a2 <- f3_share_b(shc, "patients", "gene families", I$ital)
   cm <- read_csv(file.path(D, "f3_crc_samples_meta.csv"), show_col_types = FALSE)
   n_p <- sum(cm$group == "CRC patients"); n_c <- sum(cm$group == "controls")
@@ -1484,8 +1489,8 @@ fig4_bicob <- function() {
   stopifnot(all(setdiff(keep_b, I$crs$name[I$crs$block == "taxa"]) %in% names(SHORT)))
   cr <- shn(cr); shr <- shn(shr)
   ital_b <- unique(as.character(cr$name[cr$block == "taxa"]))
-  b1 <- f3_share_b(shr, "patients", "taxa", ital_b, sprintf("colorectal cancer: %s patients, %s controls, nine cohorts", n_p, n_c),
-                   xnum = FALSE, who = c("patients", "controls")) + labs(tag = "d") + TAG_IN
+  b1 <- f3_share_b(shr, "patients", "taxa", ital_b, "colorectal cancer",
+                   xnum = FALSE, heads = sprintf(c("patients (%d)", "controls (%d)"), c(n_p, n_c))) + labs(tag = "d") + TAG_IN
   b2 <- f3_share_b(shr, "patients", "pathways", ital_b, NULL, "% of samples in each call")
   key1 <- key_fill_b()
   # (a) every assessed feature and (b) the two per-sample summaries, on one set of rows
@@ -1493,20 +1498,22 @@ fig4_bicob <- function() {
     mutate(dis = "C. difficile", group = recode(group, "C. difficile patients" = "patients"))
   b_cr <- read_csv(file.path(D, "f3_breakdown_crc.csv"), show_col_types = FALSE) %>%
     mutate(dis = "colorectal", group = recode(group, "CRC patients" = "patients"))
-  GL <- c("reference adults", "controls", "patients")
+  # patients and controls only: the reference adults' expectation is the dashed 5 % line of (b). Rows sit at y = 1, 2
+  # with a band below (y < 0.6) that carries the AUROC in (b) and is left empty in (a), so that the rows line up.
+  GL <- c("controls", "patients"); YL <- c(0.08, 2.48)
   DL <- as_labeller(c("C. difficile" = "italic('C. difficile')", colorectal = "colorectal"), default = label_parsed)
-  bk <- bind_rows(b_cd, b_cr) %>%
+  bk <- bind_rows(b_cd, b_cr) %>% filter(group %in% GL) %>%
     mutate(dis = factor(dis, c("C. difficile", "colorectal")), call = factor(call, names(C4_B)), grp = factor(group, GL),
            col = factor(ifelse(block == "bacterial families", "families", "functions"), c("families", "functions"))) %>%
     group_by(dis, col, grp) %>% arrange(call, .by_group = TRUE) %>% mutate(x1 = cumsum(share), x0 = x1 - share) %>% ungroup()
   # no values printed in the bars: they are read on the axis, whose 25 % grid runs behind the bars
-  c1 <- ggplot(bk, aes(y = grp)) +
+  c1 <- ggplot(bk) +
     geom_vline(xintercept = c(25, 50, 75), colour = "#C8C8C8", linewidth = 0.35) +
-    geom_rect(aes(xmin = 100 * x0, xmax = 100 * x1, ymin = as.numeric(grp) - 0.36, ymax = as.numeric(grp) + 0.36, fill = call), colour = NA) +
+    geom_rect(aes(xmin = 100 * x0, xmax = 100 * x1, ymin = as.numeric(grp) - 0.38, ymax = as.numeric(grp) + 0.38, fill = call), colour = NA) +
     scale_fill_manual(values = C4_B, guide = "none") +
     scale_x_continuous("% of a sample's features", breaks = c(0, 25, 50, 75, 100), labels = c("0", "", "50", "", "100"),
                        expand = c(0, 0)) +
-    scale_y_discrete(limits = GL, labels = c("reference adults" = "reference", controls = "controls", patients = "patients")) +
+    scale_y_continuous(breaks = 1:2, labels = GL, expand = c(0, 0)) + coord_cartesian(ylim = YL) +
     facet_grid(dis ~ col, switch = "y", labeller = labeller(dis = DL)) +
     labs(y = NULL, tag = "a") + TAG_IN +
     theme(panel.grid = element_blank(), axis.line.y = element_blank(), axis.ticks.y = element_blank(),
@@ -1514,41 +1521,43 @@ fig4_bicob <- function() {
           strip.text.y.left = element_text(size = F7, face = "bold", colour = INK2, angle = 0, hjust = 0, vjust = 0.5, margin = margin(0, 4, 0, 0)),
           strip.placement = "outside", axis.text.y = element_text(size = F7, colour = INK),
           panel.spacing.x = unit(18, "pt"), panel.spacing.y = unit(5, "pt"), plot.margin = margin(2, 4, 2, 2))
-  mt <- read_csv(file.path(D, "f3_metrics.csv"), show_col_types = FALSE) %>%
-    mutate(grp = factor(group, GL), dis = factor(dis, c("C. difficile", "colorectal")),
+  mt <- read_csv(file.path(D, "f3_metrics.csv"), show_col_types = FALSE) %>% filter(group %in% GL) %>%
+    mutate(grp = factor(group, GL), yn = as.numeric(grp), dis = factor(dis, c("C. difficile", "colorectal")),
            metric = factor(metric, c("deviation score", "fraction outside")),
            y = ifelse(metric == "fraction outside", 100 * pmin(value, FO_CAP), value))
   ma <- read_csv(file.path(D, "f3_metrics_auroc.csv"), show_col_types = FALSE) %>%
-    mutate(dis = factor(dis, levels(mt$dis)), metric = factor(metric, levels(mt$metric)), grp = factor("reference adults", GL),
-           # the fraction-outside window runs on past its 40 % cap so that the label clears the reference whisker
-           x = ifelse(metric == "fraction outside", 100 * FO_CAP + 12, max(mt$y[mt$metric == "deviation score"])),
+    mutate(dis = factor(dis, levels(mt$dis)), metric = factor(metric, levels(mt$metric)),
+           x = ifelse(metric == "fraction outside", 100 * FO_CAP, max(mt$y[mt$metric == "deviation score"])),
            lab = sprintf("AUROC %.2f", auroc))
-  d1 <- ggplot(mt, aes(x = y, y = grp)) +
+  d1 <- ggplot(mt, aes(x = y, y = yn)) +
     geom_vline(data = data.frame(metric = factor("fraction outside", levels(mt$metric)), v = 5), aes(xintercept = v),
                colour = MUTED, linewidth = 0.3, linetype = "22") +
-    geom_point(data = filter(mt, grp != "reference adults"), aes(colour = metric), shape = 16, size = 0.4, alpha = 0.35,
+    geom_point(aes(colour = metric), shape = 16, size = 0.4, alpha = 0.35,
                position = position_jitter(height = 0.18, width = 0, seed = 3)) +
-    geom_boxplot(aes(fill = metric), colour = INK, width = 0.62, linewidth = 0.3, outlier.shape = NA, alpha = 0.6, staplewidth = 0) +
-    geom_text(data = ma, aes(x = x, y = grp, label = lab), hjust = 1, size = pt(F6), family = FONT, colour = INK) +
-    facet_grid(dis ~ metric, scales = "free_x", labeller = labeller(metric = c("deviation score" = "deviation score",
-                                                                              "fraction outside" = "fraction outside"))) +
+    geom_boxplot(aes(fill = metric, group = grp), orientation = "y", colour = INK, width = 0.62, linewidth = 0.3,
+                 outlier.shape = NA, alpha = 0.6, staplewidth = 0) +
+    # on a white ground, so that the dashed 5 % line stops short of the label rather than running through it
+    geom_label(data = ma, aes(x = x, y = 0.3, label = lab), hjust = 1, size = pt(F6), family = FONT, colour = INK,
+               fill = "white", linewidth = 0, label.padding = unit(0.5, "pt")) +
+    facet_grid(dis ~ metric, scales = "free_x", labeller = labeller(metric = c("deviation score" = "deviation\nscore",
+                                                                              "fraction outside" = "fraction\noutside"))) +
     scale_fill_manual(values = c(ACC, ACC_L), guide = "none") + scale_colour_manual(values = c(ACC, ACC_L), guide = "none") +
     scale_x_continuous(NULL, breaks = function(l) if (l[2] > 20) c(0, 20, 40) else c(-4, 0, 4),
                        labels = function(b) if (any(b >= 20, na.rm = TRUE)) ifelse(b >= 40, "≥40%", paste0(b, "%")) else sub("^-", MINUS, format(b, trim = TRUE)),
                        expand = expansion(mult = 0.04)) +
-    # limits fixed so that the rows are the rows of (a): left to training, the reference row was appended on top
-    scale_y_discrete(limits = GL) +
+    # the y window is that of (a), so that the rows are the rows of (a)
+    scale_y_continuous(breaks = 1:2, expand = c(0, 0)) + coord_cartesian(ylim = YL) +
     labs(y = NULL, tag = "b") + TAG_IN +
     theme(panel.grid.major.y = element_blank(), panel.grid.minor = element_blank(), axis.text.y = element_blank(),
           axis.ticks.y = element_blank(), axis.line.y = element_blank(),
-          strip.text.x = element_text(size = F7, face = "bold", colour = INK2), strip.text.y = element_blank(),
+          strip.text.x = element_text(size = F7, face = "bold", colour = INK2, lineheight = 0.9), strip.text.y = element_blank(),
           panel.spacing.x = unit(8, "pt"), panel.spacing.y = unit(5, "pt"), plot.margin = margin(2, 2, 2, 8))
   # the summaries (a, b) first and largest; then the per-feature bars (c, d) across the full width, their heights
   # following the row counts (8 + 3 and 4 + 4), and the fill key shared by (a), (c) and (d) at the foot
-  ab <- (c1 | d1) + plot_layout(widths = c(1, 1.3))
+  ab <- (c1 | d1) + plot_layout(widths = c(1.5, 1))
   bars <- wrap_plots(a1, a2, b1, b2, ncol = 1, heights = c(8, 3, 4, 4))
   p <- wrap_elements(full = ab) / wrap_elements(full = bars) / key1 +
-    plot_layout(heights = unit(c(1.8, 1, 12), c("in", "null", "pt")))
+    plot_layout(heights = unit(c(1.9, 1, 12), c("in", "null", "pt")))
   save_fig(p, "fig4", BW, 5.39)
 }
 
@@ -1644,8 +1653,8 @@ fig5_bicob <- function() {
           legend.text = element_text(size = F7, margin = margin(l = 1, r = 5)),
           axis.text.x = element_text(colour = INK, size = F7, angle = 90, hjust = 1, vjust = 0.5), plot.margin = margin(2, 2, 2, 13))
   H5 <- hadza_inputs(keep = c("Treponema", "Sarcina", "Parasutterella", "Rikenella", "Sanguibacteroides", "lysozyme", "aspartate kinase"))
-  c1 <- f3_share_b(H5$sh, "Hadza", "genera", H5$ital, sprintf("%d Hadza samples, %d US participants", H5$n_h, H5$n_c),
-                   xnum = FALSE, who = c("Hadza", "US")) + labs(tag = "c") + TAG_IN
+  c1 <- f3_share_b(H5$sh, "Hadza", "genera", H5$ital, NULL,
+                   xnum = FALSE, heads = sprintf(c("Hadza (%d)", "US participants (%d)"), c(H5$n_h, H5$n_c))) + labs(tag = "c") + TAG_IN
   c2 <- f3_share_b(H5$sh, "Hadza", "gene families", H5$ital, NULL, "% of samples in each call")
   key <- key_fill_b()
   # b is wrapped so that its rotated country names do not push panel (a)'s axis title down to their depth
