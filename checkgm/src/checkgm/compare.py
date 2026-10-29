@@ -24,8 +24,8 @@ Per layer:
     approximation, two-sided. Without a stratum it is the two-sided Mann-Whitney test (scipy, asymptotic). Benjamini-
     Hochberg q-values are computed within each layer.
   * Detected-only shift: the same median-of-stratum-shifts over the samples that carry a percentile for the feature,
-    in strata with at least `min_n` such samples in each group (n_strata_detected). With min_n = 20 this is the
-    convention of the paper's s19 age signature.
+    in strata with at least `min_detected` such samples in each group (n_strata_detected; default 20, the
+    convention of the paper's s19 age signature).
 
 Nothing here changes how a sample is assessed; it only reads the two tables `assess` writes (scores.parquet,
 summaries.tsv), through healthscore._read_assessment, so it reads exactly what assess wrote.
@@ -43,6 +43,7 @@ from checkgm.score import bh
 
 MIN_PREVALENCE = 0.3   # share of the reference carrying a feature for it to be compared
 MIN_N = 5              # samples per group per stratum for the stratum to be used
+MIN_DETECTED = 20      # detected samples per group per stratum for the detected-only shift (s19 convention)
 NO_STRATUM = "all"     # the single stratum's label when the sheet has no stratum column
 
 FEATURE_COLUMNS = ["layer", "feature_id", "name", "prevalence_ref", "group_a", "group_b", "n_a", "n_b", "n_strata",
@@ -156,7 +157,7 @@ def _med(v: np.ndarray) -> float:
 
 def compare(scores: pd.DataFrame, summaries: pd.DataFrame, sheet: pd.DataFrame, group_a: str, group_b: str,
             reference: dict, names: dict | None = None, layers=None, min_prevalence: float = MIN_PREVALENCE,
-            min_n: int = MIN_N, log=print) -> tuple[pd.DataFrame, pd.DataFrame]:
+            min_n: int = MIN_N, min_detected: int = MIN_DETECTED, log=print) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Compare group B with group A feature by feature: (one row per feature, one row per feature x stratum).
 
     scores, summaries: the tables `checkgm assess` writes (read_assessments). sheet: analysis_id, group, stratum
@@ -233,7 +234,7 @@ def compare(scores: pd.DataFrame, summaries: pd.DataFrame, sheet: pd.DataFrame, 
                 b, a = x[k & is_b], x[k & ~is_b]
                 db, da = x[k & is_b & det], x[k & ~is_b & det]
                 sh = _med(b) - _med(a)
-                dsh = _med(db) - _med(da) if len(db) >= min_n and len(da) >= min_n else np.nan
+                dsh = _med(db) - _med(da) if len(db) >= min_detected and len(da) >= min_detected else np.nan
                 auc, pmw = _mann_whitney(b, a)
                 shifts.append(sh); dshifts.append(dsh)
                 srows.append({"layer": layer, "feature_id": fid, "stratum": s, "n_a": len(a), "n_b": len(b),

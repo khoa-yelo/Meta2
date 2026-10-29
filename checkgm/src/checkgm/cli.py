@@ -661,7 +661,7 @@ def cmd_compare(a) -> int:
     names = {(l, str(f)): nm[str(f)] for l in layers if l.startswith("taxonomy_") for f in reference.get(l, pd.DataFrame()).index
              if str(f) in nm}
     F, PS = cmp.compare(scores, summaries, sheet, a.groups[0], a.groups[1], reference, names=names, layers=layers,
-                        min_prevalence=a.min_prevalence, min_n=a.min_n)
+                        min_prevalence=a.min_prevalence, min_n=a.min_n, min_detected=a.min_detected)
     cmp.write_table(F, a.out)
     if a.per_stratum:
         cmp.write_table(PS, a.per_stratum)
@@ -857,7 +857,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--bundle", default=None, help="the baseline the samples were assessed against, for the reference prevalence and the taxon names (default: the bundle_id in summaries.tsv, looked up under $CHECKGM_BUNDLES)")
     p.add_argument("--layers", nargs="+", default=None, help="layers to compare (default: every layer the assessment scored)")
     p.add_argument("--min-prevalence", dest="min_prevalence", type=float, default=0.3, help="smallest share of the reference carrying a feature for it to be compared (default 0.3)")
-    p.add_argument("--min-n", dest="min_n", type=int, default=5, help="samples needed in each group for a stratum to be used, and detected samples in each group for the stratum to enter the detected-only shift (default 5)")
+    p.add_argument("--min-n", dest="min_n", type=int, default=5, help="samples needed in each group for a stratum to be used (default 5)")
+    p.add_argument("--min-detected", dest="min_detected", type=int, default=20, help="detected samples needed in each group for a stratum to enter the detected-only shift (default 20)")
     p.add_argument("--per-stratum", dest="per_stratum", default=None, help="also write one row per layer x feature x stratum (group medians, shift, Mann-Whitney p, AUROC, detection) to this file")
 
     p = sub.add_parser("end-to-end", help="profile, assess and score in one run",

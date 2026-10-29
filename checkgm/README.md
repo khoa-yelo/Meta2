@@ -221,9 +221,10 @@ checkgm compare --assessed young_assessed old_assessed --samples sheet.tsv --gro
   Strata with fewer than `--min-n` (default 5) samples in either group are left out.
 - The test is the stratified Wilcoxon–Mann–Whitney test of van Elteren (a plain Mann–Whitney test without
   `--stratum-col`); `q` is Benjamini–Hochberg within each layer, and `direction` follows the sign of its `z`.
-- `detected_a`, `detected_b` and `detected_shift` (the shift among samples that carry the feature) tell a difference in
+- `detected_a`, `detected_b` and `detected_shift` (the shift among samples that carry the feature, over strata with at
+  least `--min-detected`, default 20, carriers in each group) tell a difference in
   how often a feature is present from one in how much of it there is. In the paper's ageing comparison, *Akkermansia*
-  is +24.5 points with undetected samples at 0 but +5.9 among carriers (with `--min-n 20`): more often present in older
+  is +24.5 points with undetected samples at 0 but +5.9 among carriers: more often present in older
   adults, not 24 points more abundant.
 
 The output has one row per layer × feature (`layer`, `feature_id`, `name` for taxa, `prevalence_ref`, `n_a`, `n_b`,

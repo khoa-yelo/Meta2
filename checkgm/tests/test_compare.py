@@ -78,15 +78,17 @@ def test_undetected_enters_at_the_0th_percentile(tmp_path):
     """239934: A has 2 of 10 at 60 and 8 at 0 (median 0); B 8 of 10 at 60 (median 60). The shift is +60 because absence
     counts as the 0th percentile, whether the absence is an expected-but-missing row or no row at all; among detected
     samples the shift is 0, which is what flags the result as presence-driven."""
-    F, PS = run_core(tmp_path, min_n=2)
+    F, PS = run_core(tmp_path, min_detected=2)
     f = F.set_index("feature_id").loc["239934"]
     assert f["median_shift"] == 60.0
     assert f["detected_a"] == pytest.approx(0.2) and f["detected_b"] == pytest.approx(0.8)
     assert f["detected_shift"] == 0.0 and f["n_strata_detected"] == 2
     ps = PS[PS.feature_id == "239934"].set_index("stratum")
     assert (ps["median_a"] == 0.0).all() and (ps["median_b"] == 60.0).all()
-    # with min_n above the 2 detected A samples per study, the detected-only shift is not computed
-    F5, _ = run_core(tmp_path / "x", min_n=5)
+    # with min_detected above the 2 detected A samples per study (the default 20 included), the detected-only shift is
+    # not computed, while the strata still count for everything else
+    F5, _ = run_core(tmp_path / "x", min_detected=3)
+    assert run_core(tmp_path / "z")[0].set_index("feature_id").loc["239934", "n_strata_detected"] == 0
     f5 = F5.set_index("feature_id").loc["239934"]
     assert np.isnan(f5["detected_shift"]) and f5["n_strata_detected"] == 0 and f5["median_shift"] == 60.0
 
@@ -216,6 +218,13 @@ def test_cli_compare_writes_the_table(tmp_path):
     assert f.at["1678", "median_shift"] == -10.0
     assert "taxonomy_genus: 5 features compared" in r.stdout
     assert list(pd.read_csv(per).columns) == cmp.STRATUM_COLUMNS
+    # 239934 has 2 carriers per study in A: below the default --min-detected of 20, and enough at --min-detected 2
+    assert f.at["239934", "n_strata_detected"] == 0 and np.isnan(f.at["239934", "detected_shift"])
+    r = run(["compare", "--assessed", d, "--samples", sh, "--groups", "A", "B", "--stratum-col", "study",
+             "--min-detected", "2", "--out", out], root)
+    assert r.returncode == 0, r.stderr
+    f = pd.read_csv(out, sep="\t", dtype={"feature_id": str}).set_index("feature_id")
+    assert f.at["239934", "n_strata_detected"] == 2 and f.at["239934", "detected_shift"] == 0.0
 
 
 def test_cli_compare_errors_are_one_line(tmp_path):
