@@ -42,7 +42,7 @@ Two spellings of one name are used deliberately: checkGM for the project and the
 console script and the container tag.
 
 Requirements: Python 3.10 or later; numpy, pandas, scipy, pyarrow, pyyaml and tabulate are installed automatically.
-To work from a clone: `cd checkgm && pip install -e ".[test]" && pytest` (162 tests, about 140 s). The quotes matter
+To work from a clone: `cd checkgm && pip install -e ".[test]" && pytest` (174 tests, about 145 s). The quotes matter
 in zsh, which would otherwise read `.[test]` as a glob. `pip install "checkgm[figures]"` adds matplotlib, which
 `checkgm assess` uses to draw the per-sample report figure; without it the tables are written and the figure is
 skipped with a note.
@@ -51,7 +51,8 @@ The package itself assesses and scores. Producing the measurement from raw reads
 
 ## Commands
 
-Five commands cover the whole workflow, and `checkgm <command> --help` documents every argument:
+Five commands cover the whole workflow for one sample, and a sixth, `compare`, compares groups of assessed samples;
+`checkgm <command> --help` documents every argument:
 
 | command | what it does |
 |---|---|
@@ -60,6 +61,7 @@ Five commands cover the whole workflow, and `checkgm <command> --help` documents
 | `assess` | places a sample against its baseline — percentiles, calls, report and figure |
 | `score` | the supervised health score, computed from an `assess` output; one model ships per pipeline (read, assembly) and the one matching the assessment's baseline is applied |
 | `end-to-end` | `profile`, then `assess`, then `score`, under one output directory |
+| `compare` | compares two groups of assessed samples feature by feature, in percentile points of the reference, with a stratified rank test (see [Comparing two groups](#comparing-two-groups)) |
 
 `assess` works out what kind of input it was given from what the path holds — an assembly query directory, an MGnify v5
 analysis directory, a MetaPhlAn profile, or a directory `assess` itself wrote — so one command covers every entry
@@ -200,6 +202,38 @@ layers, most of them between 3 % and 8 %, and far lower on the module layer, whe
 primary statement. Percentiles are the robust quantity; individual low/high calls are descriptive and less reproducible
 between re-measurements of the same reads than percentiles are.
 
+## Comparing two groups
+
+`checkgm compare` reads what `assess` wrote for a set of samples and a sample sheet naming each sample's group (and,
+optionally, its study or batch), and asks of every feature whether group B sits higher or lower than group A on the
+reference percentile scale:
+
+```bash
+# sheet.tsv: sample<TAB>group<TAB>study, one row per sample, sample = the analysis_id of summaries.tsv
+checkgm compare --assessed young_assessed old_assessed --samples sheet.tsv --groups 18-39 65+ \
+    --stratum-col study --out age_compare.tsv --per-stratum age_compare_per_study.tsv
+```
+
+- Features are those carried by at least `--min-prevalence` (default 0.3) of the reference; a feature a sample does not
+  carry enters at the 0th percentile, the convention the health score was fitted with, so every sample counts.
+- Within each stratum the shift is the median percentile of B minus that of A (points); the effect, `median_shift`, is
+  the median over strata, with `n_strata_agree` strata of the same sign and the per-stratum values in `stratum_shifts`.
+  Strata with fewer than `--min-n` (default 5) samples in either group are left out.
+- The test is the stratified Wilcoxon–Mann–Whitney test of van Elteren (a plain Mann–Whitney test without
+  `--stratum-col`); `q` is Benjamini–Hochberg within each layer, and `direction` follows the sign of its `z`.
+- `detected_a`, `detected_b` and `detected_shift` (the shift among samples that carry the feature) tell a difference in
+  how often a feature is present from one in how much of it there is. In the paper's ageing comparison, *Akkermansia*
+  is +24.5 points with undetected samples at 0 but +5.9 among carriers (with `--min-n 20`): more often present in older
+  adults, not 24 points more abundant.
+
+The output has one row per layer × feature (`layer`, `feature_id`, `name` for taxa, `prevalence_ref`, `n_a`, `n_b`,
+`n_strata`, `median_shift`, `mean_shift`, `n_strata_up`/`_down`/`_agree`, `stratum_shifts`, `test`, `z`, `p`, `q`,
+`direction`, `detected_a`, `detected_b`, `detected_shift`, `n_strata_detected`); TSV, or CSV when `--out` ends in `.csv`.
+All samples must have been assessed against the same baseline, which `--bundle` names (by default the one recorded in
+`summaries.tsv`). This is the analysis of the paper's ageing figure (Fig. 4e–f): on the healthy adults aged 65+ against
+18–39 in six studies it finds 25 of 60 genera at q ≤ 0.05, the strongest being *Bifidobacterium* (−14.8 points,
+q = 4 × 10⁻¹³).
+
 ## What has been validated, and what has not
 
 The numbers below come from the validation runs that `docs/validation.md` describes report by report, each run's output
@@ -266,7 +300,7 @@ donor cohort are held out together (`docs/validation.md` section 2).
 - The early example profile `checkgm/examples/CosteaPI_2017_alien2-11-0-0.txt` (a public curatedMetagenomicData 3 profile,
   commits `97cba6b`, `92c85ce`) stays in the history of branch `checkgm` by the owner's decision of 2026-10-02 (`CHANGELOG.md`);
   the example shipped since 0.8.0 is synthetic.
-- Tests: `pip install -e ".[test]" && pytest` (162 tests, about 140 s). CI runs them on Python 3.10 and 3.12
+- Tests: `pip install -e ".[test]" && pytest` (174 tests, about 145 s). CI runs them on Python 3.10 and 3.12
   (`.github/workflows/test.yml` at the repository root).
 - `scripts/viz2/` and `scripts/viz/` are dated snapshots of the project workspace's figure scripts and are not edited
   here, the workspace copy being the authority, so neither should be expected to diff clean against it. The v2 pair

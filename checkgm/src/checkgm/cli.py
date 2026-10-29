@@ -10,6 +10,7 @@
   checkgm run-metaphlan --bundle B --input PROFILE [...] --out REPORT           # import + score against a read-based baseline
         [--humann-genefamilies FILE ...] [--humann-pathabundance FILE ...]   # optional HUMAnN 3 tables -> function layers
   checkgm bundles                                                               # list the bundles found under $CHECKGM_BUNDLES
+  checkgm compare --assessed DIR [...] --samples SHEET --groups A B [--stratum-col study] --out compare.tsv   # group B vs A, feature by feature
 
 B is a bundle directory or a bundle id looked up under $CHECKGM_BUNDLES (colon-separated directories).
 Sample id = sample.json sample_id, else the directory name.
@@ -506,11 +507,11 @@ def _add(p, *names, out: str | None = None):
             p.add_argument(flag, help=H[n])
 
 
-# ------------------------------------------------------------------------- the five commands of the public interface
+# ------------------------------------------------------------------------- the commands of the public interface
 #
-# setup / profile / assess / score / end-to-end. The eight stage commands below them (normalize, import-mgnify,
+# setup / profile / assess / score / compare / end-to-end. The eight stage commands below them (normalize, import-mgnify,
 # import-metaphlan, score-normalized, run-*) stay registered and behave exactly as before: they are the stages these
-# five are built from, the paper's methods name them, and a script that pins one stage should not be forced through a
+# commands are built from, the paper's methods name them, and a script that pins one stage should not be forced through a
 # wrapper. They are grouped apart in --help rather than hidden, since a reader of a published command line has to be
 # able to find them.
 
@@ -635,6 +636,43 @@ def cmd_health_score(a) -> int:
     return 0
 
 
+def cmd_compare(a) -> int:
+    """`checkgm compare`: two groups of assessed samples compared feature by feature on the reference percentile scale."""
+    from checkgm import compare as cmp
+    scores, summaries = cmp.read_assessments(a.assessed)
+    ids = cmp.bundle_ids(summaries)
+    if a.bundle is None:
+        if len(ids) != 1:
+            raise ValueError("pass --bundle: the assessment does not name a single baseline "
+                             f"({', '.join(ids) if ids else 'summaries.tsv has no bundle_id'})")
+        a.bundle = ids[0]
+    path = resolve_bundle(a.bundle)
+    bundle = Bundle(path)
+    bid = bundle.manifest.get("bundle_id", os.path.basename(path))
+    if ids and ids != [bid]:
+        raise ValueError(f"the assessment was placed against {', '.join(ids)}, not against {bid}; the reference "
+                         f"prevalence that selects the features has to come from the baseline the percentiles were taken in")
+    sheet = cmp.read_sheet(a.samples, a.sample_col, a.group_col, a.stratum_col)
+    scored = set(summaries["layer"].astype(str))
+    layers = a.layers or [l for l in bundle.layers if l in scored]   # in the bundle's order: family, genus, species, ...
+    reference = {l: bundle.features(l) for l in layers if l in bundle.layers}
+    tax = scores.loc[scores["layer"].astype(str).str.startswith("taxonomy_") & scores["layer"].isin(layers), "feature_id"]
+    nm = taxon_names(bundle, pd.unique(tax.astype(str)))
+    names = {(l, str(f)): nm[str(f)] for l in layers if l.startswith("taxonomy_") for f in reference.get(l, pd.DataFrame()).index
+             if str(f) in nm}
+    F, PS = cmp.compare(scores, summaries, sheet, a.groups[0], a.groups[1], reference, names=names, layers=layers,
+                        min_prevalence=a.min_prevalence, min_n=a.min_n)
+    cmp.write_table(F, a.out)
+    if a.per_stratum:
+        cmp.write_table(PS, a.per_stratum)
+    for layer, d in F.groupby("layer", sort=False):
+        sig = d[d["q"] <= 0.05]
+        print(f"{layer}: {len(d)} features compared, {len(sig)} at q <= 0.05 "
+              f"({int((sig['z'] > 0).sum())} higher in {a.groups[1]}, {int((sig['z'] < 0).sum())} lower)")
+    print(f"wrote {a.out}" + (f" and {a.per_stratum}" if a.per_stratum else ""))
+    return 0
+
+
 def _profile(a) -> dict:
     """Run a measurement pipeline on raw reads and return what it produced."""
     from checkgm import profile_run
@@ -726,7 +764,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--version", action="version", version=f"checkgm {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
 
-    # the five commands a user works with
+    # the commands a user works with
     p = sub.add_parser("setup", help="download the baselines, or a pipeline's reference databases",
                        description="Fetch what checkGM needs to run. 'setup bundles' downloads the baselines (about 55-65 MB each) "
                                    "and verifies them against their recorded checksums; 'setup db' fetches the reference databases a "
@@ -799,6 +837,29 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--bundle", help=argparse.SUPPRESS)
     p.add_argument("--normalized", help=argparse.SUPPRESS)
 
+    p = sub.add_parser("compare", help="compare two groups of assessed samples, feature by feature",
+                       description="Compare two groups of samples that 'checkgm assess' placed against the same baseline, feature by "
+                                   "feature, in percentile points of the reference. Features are those carried by at least "
+                                   "--min-prevalence of the reference; a feature a sample does not carry enters at the 0th percentile. "
+                                   "The effect is the median, over strata, of group B's median percentile minus group A's; the test is "
+                                   "the stratified Wilcoxon-Mann-Whitney test of van Elteren (a plain Mann-Whitney test without "
+                                   "--stratum-col), with Benjamini-Hochberg q-values within each layer. The detection rate in each "
+                                   "group and the shift among detected samples only are reported beside it, so that a difference in "
+                                   "how often a feature is present can be told from one in how much of it there is. Writes one row "
+                                   "per layer x feature to --out.")
+    p.add_argument("--assessed", nargs="+", required=True, help="one or more directories 'checkgm assess' wrote (holding scores.parquet and summaries.tsv)")
+    p.add_argument("--samples", required=True, help="sample sheet, TSV (CSV if it ends in .csv), with a sample column matching analysis_id, a group column and optionally a stratum column")
+    p.add_argument("--groups", nargs=2, required=True, metavar=("A", "B"), help="the two groups to compare, as written in the group column: A is the reference group, B the one tested (shifts are B minus A)")
+    p.add_argument("--out", required=True, help="table to write, one row per layer x feature: TSV, or CSV if it ends in .csv")
+    p.add_argument("--sample-col", dest="sample_col", default="sample", help="sample sheet column holding the sample id (default 'sample')")
+    p.add_argument("--group-col", dest="group_col", default="group", help="sample sheet column holding the group (default 'group')")
+    p.add_argument("--stratum-col", dest="stratum_col", default=None, help="sample sheet column holding the stratum, e.g. study or batch; groups are compared within strata (default: none)")
+    p.add_argument("--bundle", default=None, help="the baseline the samples were assessed against, for the reference prevalence and the taxon names (default: the bundle_id in summaries.tsv, looked up under $CHECKGM_BUNDLES)")
+    p.add_argument("--layers", nargs="+", default=None, help="layers to compare (default: every layer the assessment scored)")
+    p.add_argument("--min-prevalence", dest="min_prevalence", type=float, default=0.3, help="smallest share of the reference carrying a feature for it to be compared (default 0.3)")
+    p.add_argument("--min-n", dest="min_n", type=int, default=5, help="samples needed in each group for a stratum to be used, and detected samples in each group for the stratum to enter the detected-only shift (default 5)")
+    p.add_argument("--per-stratum", dest="per_stratum", default=None, help="also write one row per layer x feature x stratum (group medians, shift, Mann-Whitney p, AUROC, detection) to this file")
+
     p = sub.add_parser("end-to-end", help="profile, assess and score in one run",
                        description="Run the measurement pipeline, assess the result against a baseline, and compute the health score, under one "
                                    "output directory: OUT/profile, OUT/assessed and OUT/health_score.tsv.")
@@ -822,7 +883,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--humann-genefamilies", dest="humann_genefamilies", nargs="+", default=None, help=argparse.SUPPRESS)
     p.add_argument("--humann-pathabundance", dest="humann_pathabundance", nargs="+", default=None, help=argparse.SUPPRESS)
 
-    # the stages the five are built from, kept so a published command line keeps working
+    # the stages the commands above are built from, kept so a published command line keeps working
     sub.add_parser("bundles", help=f"list the bundles found under ${ENV_VAR}",
                    description=f"List the bundles found under ${ENV_VAR}: id, profile type (assembly or reads), pool size, path, and whether "
                                f"the bundle's series is the one this release was validated with.")
@@ -875,6 +936,8 @@ def _dispatch(a) -> int:
         return cmd_health_score(a)
     if a.cmd == "profile":
         return cmd_profile(a)
+    if a.cmd == "compare":
+        return cmd_compare(a)
     a.bundle = resolve_bundle(a.bundle)
     if a.cmd == "assess":
         return cmd_assess(a)
