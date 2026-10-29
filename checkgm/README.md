@@ -8,8 +8,8 @@ pipeline together with its own baseline.
 
 | pipeline | measurement | reference baseline (bundle) | reference pool | layers scored |
 |---|---|---|---|---|
-| **assembly-based** | reproduces MGnify pipeline v5.0 (metaSPAdes/MEGAHIT, Prodigal + FragGeneScan, DIAMOND vs UniRef90, eggNOG-mapper KO, Pfam, KOfam, KEGG module completeness) | `gut-assembly-adult-global-v0.8-{lenient,strict}` | 1,941 healthy adults, 26 studies | family, genus, KO (eggNOG), KO (KOfam), Pfam, KEGG module |
-| **read-based** | reproduces curatedMetagenomicData 3 (MetaPhlAn 3.0.14, marker database mpa_v30_CHOCOPhlAn_201901; optional HUMAnN 3) | `gut-reads-adult-global-v0.2-{lenient,strict}` | 6,494 healthy adults, 19 studies (6,323 distinct specimens: see below) | family, genus, species; KO and pathway when HUMAnN 3 tables are given |
+| **assembly-based** | reproduces MGnify pipeline v5.0 (metaSPAdes/MEGAHIT, Prodigal + FragGeneScan, DIAMOND vs UniRef90, eggNOG-mapper KO, Pfam, KOfam, KEGG module completeness) | released: `gut-assembly-adult-global-v0.9-lenient`; evaluation: `gut-assembly-adult-global-v0.8-{lenient,strict}` | v0.9: 2,174 healthy adults, 29 studies (v0.8: 1,941, 26) | family, genus, KO (eggNOG), KO (KOfam), Pfam, KEGG module |
+| **read-based** | reproduces curatedMetagenomicData 3 (MetaPhlAn 3.0.14, marker database mpa_v30_CHOCOPhlAn_201901; optional HUMAnN 3) | released: `gut-reads-adult-global-v0.3-lenient`; evaluation: `gut-reads-adult-global-v0.2-{lenient,strict}` | v0.3: 7,448 healthy adults, 36 studies (v0.2: 6,494, 19; 6,323 distinct specimens: see below) | family, genus, species; KO and pathway when HUMAnN 3 tables are given |
 
 A *bundle* is a directory of summary statistics (per-feature prevalence and percentile grids, a PCA landscape of the
 reference) with the normalization rules the reference was built with. It contains no sample-level data. Each baseline
@@ -94,9 +94,11 @@ table is also what a request to the authors should yield, so that whatever arriv
 
 | file | bytes | sha256 |
 |---|---:|---|
-| `gut-assembly-adult-global-v0.8-lenient.tar.gz` (standard assembly-based baseline) | 54,519,283 | `0d31c959dad8ff7607afc0f2baaf04bc2d7e419cdf1dc5617d4ad3eb229d90f8` |
+| `gut-assembly-adult-global-v0.9-lenient.tar.gz` (**released** assembly-based baseline, pooled) | 54,649,254 | `8c310c59292716e93c8d407c6440e15986504efc736e390a94e7a4643a4ab7b7` |
+| `gut-reads-adult-global-v0.3-lenient.tar.gz` (**released** read-based baseline, pooled) | 64,913,733 | `57e9b9e2fb4b8631684c92d666b6819f5b5d969f182c5de3e21fae0f1b652480` |
+| `gut-assembly-adult-global-v0.8-lenient.tar.gz` (assembly-based baseline used for the paper's evaluation) | 54,519,283 | `0d31c959dad8ff7607afc0f2baaf04bc2d7e419cdf1dc5617d4ad3eb229d90f8` |
 | `gut-assembly-adult-global-v0.8-strict.tar.gz` (strict) | 54,318,945 | `ddffa36865e3c971b93a826bf47694f72809f935f637a20955bdb9bab363bd5c` |
-| `gut-reads-adult-global-v0.2-lenient.tar.gz` (standard read-based baseline) | 64,799,615 | `ab6b82bdc62b72dcfa860ea2dbf0e7d6e750c8058723721c3b2e7f25415b5c0e` |
+| `gut-reads-adult-global-v0.2-lenient.tar.gz` (read-based baseline used for the paper's evaluation) | 64,799,615 | `ab6b82bdc62b72dcfa860ea2dbf0e7d6e750c8058723721c3b2e7f25415b5c0e` |
 | `gut-reads-adult-global-v0.2-strict.tar.gz` (strict) | 64,771,253 | `4742e992125786a8286b030510dd6c45e727fd29620a7e6d4ae5588eaefb8734` |
 | `checkgm_assembly.sif` (the assembly-based pipeline image, Apptainer) | 783,478,784 | `e7b0de48eef988a8d9f420918a90da89e1315637850ada6fe93d037e890075a6` |
 | `pool_gut-assembly-adult-global-v0.8-lenient.tsv` (1,941 public accessions: study, MGnify analysis and assembly, ENA runs, sample, BioSample, size class) | 169,843 | `a1b3ca2bfda3261b74c9c8fad05c1a0fa1c469866c31e956f2dec1c00aaa79b7` |
@@ -114,6 +116,16 @@ tar xzf gut-reads-adult-global-v0.2-lenient.tar.gz
 export CHECKGM_BUNDLES=~/checkgm_bundles     # bundle ids are looked up here; a directory path works without it
 checkgm bundles
 ```
+
+**Released vs evaluation baselines.** After the evaluation, the released baselines were rebuilt from every eligible
+healthy adult ("released after evaluation; pooled"): assembly v0.9 adds the three held-out calibration cohorts (233
+adults) to v0.8; read v0.3 adds the three held-out cohorts (317) and the adult controls of the case/control studies (637;
+30 GuptaA_2019 controls that are the same specimens as DhakanDB_2019 pool samples are not added) to v0.2. Builder,
+parameters and normalization are unchanged, and each bundle's `provenance/release_change.yaml` records what changed.
+`checkgm setup bundles` fetches v0.9 / v0.3 by default. The paper's evaluation (held-out calibration, leave-one-study-out,
+case/control benchmark) was run on v0.8 / v0.2, which stay available by name; since nothing healthy is held out of
+v0.9 / v0.3, their calibration is a leave-one-study-out check (median fraction outside per study 5.2 % assembly
+families, 5.2 % read families).
 
 Earlier bundle versions (assembly v0.7 and below, reads v0.1) are superseded and should not be used. The pool lists
 hold public identifiers only (no measurements); `docs/bundle_format.md` describes them.

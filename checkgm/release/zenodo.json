@@ -46,6 +46,8 @@
     "version": "assembly-v0.8+read-v0.2"
   },
   "files": [
+    "gut-assembly-adult-global-v0.9-lenient.tar.gz",
+    "gut-reads-adult-global-v0.3-lenient.tar.gz",
     "gut-assembly-adult-global-v0.8-lenient.tar.gz",
     "gut-reads-adult-global-v0.2-lenient.tar.gz",
     "checkgm_assembly.sif",

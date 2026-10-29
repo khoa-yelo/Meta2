@@ -36,26 +36,36 @@ import warnings
 from checkgm import REPO
 
 # Bundle archives: bytes and sha256 from release/RELEASE.json, re-verified with sha256sum against the archives themselves
-# and against the download table in README.md. `deposited` marks the two the Zenodo record carries (release/zenodo.json
+# and against the download table in README.md. `deposited` marks those the Zenodo record carries (release/zenodo.json
 # "files"): the strict tier is a sensitivity analysis, is not deposited, and is rebuilt from the archived configuration
 # (docs/rebuild.md), so asking for it needs an explicit location.
 BUNDLES = {
+    # Released baselines (2026-10-28, "released after evaluation; pooled"): v0.8 / v0.2 plus the held-out calibration cohorts
+    # and, for reads, the adult controls of the case/control studies. These are what `setup bundles` fetches by default.
+    "gut-assembly-adult-global-v0.9-lenient": {"bytes": 54649254, "unpacked_bytes": 85916500, "profile_type": "assembly",
+                                               "tier": "lenient", "deposited": True, "default": True,
+                                               "sha256": "8c310c59292716e93c8d407c6440e15986504efc736e390a94e7a4643a4ab7b7"},
+    "gut-reads-adult-global-v0.3-lenient": {"bytes": 64913733, "unpacked_bytes": 95189812, "profile_type": "reads",
+                                            "tier": "lenient", "deposited": True, "default": True,
+                                            "sha256": "57e9b9e2fb4b8631684c92d666b6819f5b5d969f182c5de3e21fae0f1b652480"},
+    # The baselines the paper's evaluation used (held-out cohorts and case/control controls kept out); still on the record.
     "gut-assembly-adult-global-v0.8-lenient": {"bytes": 54519283, "unpacked_bytes": 85777710, "profile_type": "assembly",
-                                               "tier": "lenient", "deposited": True,
+                                               "tier": "lenient", "deposited": True, "default": False,
                                                "sha256": "0d31c959dad8ff7607afc0f2baaf04bc2d7e419cdf1dc5617d4ad3eb229d90f8"},
     "gut-assembly-adult-global-v0.8-strict": {"bytes": 54318945, "unpacked_bytes": 85564101, "profile_type": "assembly",
-                                              "tier": "strict", "deposited": False,
+                                              "tier": "strict", "deposited": False, "default": False,
                                               "sha256": "ddffa36865e3c971b93a826bf47694f72809f935f637a20955bdb9bab363bd5c"},
     "gut-reads-adult-global-v0.2-lenient": {"bytes": 64799615, "unpacked_bytes": 95112954, "profile_type": "reads",
-                                            "tier": "lenient", "deposited": True,
+                                            "tier": "lenient", "deposited": True, "default": False,
                                             "sha256": "ab6b82bdc62b72dcfa860ea2dbf0e7d6e750c8058723721c3b2e7f25415b5c0e"},
     "gut-reads-adult-global-v0.2-strict": {"bytes": 64771253, "unpacked_bytes": 95102595, "profile_type": "reads",
-                                           "tier": "strict", "deposited": False,
+                                           "tier": "strict", "deposited": False, "default": False,
                                            "sha256": "4742e992125786a8286b030510dd6c45e727fd29620a7e6d4ae5588eaefb8734"},
 }
 ARCHIVE_SUFFIX = ".tar.gz"
-# The default is the two lenient baselines: the tier the paper uses, the only tier deposited, and one bundle per pipeline.
-DEFAULT_BUNDLES = tuple(n for n, b in BUNDLES.items() if b["deposited"])
+# The default is the released (pooled) lenient pair: the tier the paper uses, one bundle per pipeline. The evaluation-era
+# v0.8 / v0.2 lenient bundles are deposited as well and are fetched only when named.
+DEFAULT_BUNDLES = tuple(n for n, b in BUNDLES.items() if b.get("default"))
 
 DOI = "10.5281/zenodo.23181418"   # reserved by the draft deposit; printed in paper/main.tex; resolves only once published
 ZENODO_RECORD_API = "https://zenodo.org/api/records/{rid}"
@@ -144,7 +154,7 @@ def select(only=None) -> list[str]:
             # A profile type means the deposited bundle of that type, not every tier of it: the strict tier is a
             # sensitivity analysis that was never deposited, so including it here would turn `--only assembly` into a
             # request that cannot be served from the record.
-            picked = [b for b, m in BUNDLES.items() if m["profile_type"] == want and m["deposited"]]
+            picked = [b for b, m in BUNDLES.items() if m["profile_type"] == want and m.get("default")]
             if not picked:
                 raise ValueError(f"unknown bundle '{n}'; it is a bundle id ({', '.join(sorted(BUNDLES))}) or a profile type "
                                  f"(assembly, reads)")
