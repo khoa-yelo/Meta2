@@ -183,15 +183,17 @@ def test_calls_and_percentiles_follow_the_reference_quantiles(bundle, tmp_path):
 
 
 def test_expected_but_missing_honours_the_prevalence_threshold(tmp_path):
-    """A feature the sample lacks is called expected-but-missing only where the reference carries it in at least 70 %
-    of its size class. A feature carried by half the class is simply absent, not a finding. Built on its own bundle so
+    """A feature the sample lacks is called expected-but-missing only where the reference carries it in at least 97.5 %
+    of its size class (the same 2.5 % tail as the range calls). A feature carried by 95 % of the class is simply
+    absent, not a finding. Built on its own bundle so
     the edited prevalence does not leak into the shared fixture; mutating MISSING_PREV makes this fail."""
     b = make_bundle(str(tmp_path / "b"), seed=3)
     fp = os.path.join(b, "features", "taxonomy_species.parquet")
     ref = pd.read_parquet(fp)
     common, uncommon = ref["feature_id"].iloc[0], ref["feature_id"].iloc[1]
-    for band in ("low", "medium", "high"):                       # one feature sits between the two thresholds
-        ref.loc[ref["feature_id"] == uncommon, f"prevalence_band_{band}"] = 0.50
+    for band in ("low", "medium", "high"):                       # one feature at the threshold, one just below it
+        ref.loc[ref["feature_id"] == common, f"prevalence_band_{band}"] = 0.975
+        ref.loc[ref["feature_id"] == uncommon, f"prevalence_band_{band}"] = 0.95
     ref.to_parquet(fp, index=False)
 
     spec = ReadsBundleSpec(b)

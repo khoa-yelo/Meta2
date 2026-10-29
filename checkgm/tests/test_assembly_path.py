@@ -51,7 +51,10 @@ def make_bundle(root: str, seed: int = 0) -> str:
     layers = {k: [] for k in ("taxonomy_family", "taxonomy_genus", "ko_eggnog", "ko_kofam", "pfam", "module")}
     for sid in samples["sample_id"]:
         for rank, basis in (("family", fam_basis), ("genus", gen_basis)):
-            p = rng.dirichlet(np.ones(len(basis))); p[rng.random(len(basis)) < 0.15] = 0; p = p / p.sum()
+            p = rng.dirichlet(np.ones(len(basis))); drop = rng.random(len(basis)) < 0.15
+            if rank == "family":                       # the extra families are carried by every pool sample (prevalence 1 >= 0.975)
+                drop &= ~np.isin(basis, [str(f) for f in EXTRA_FAMILIES])
+            p[drop] = 0; p = p / p.sum()
             z = int((p == 0).sum()); delta = 0.5 * p[p > 0].min(); rep = np.where(p > 0, p * (1 - z * delta), delta)
             clr = np.log(rep) - np.log(rep).mean()
             layers[f"taxonomy_{rank}"].append(pd.DataFrame({"sample_id": sid, "feature_id": basis, "value": clr, "detect": p}))

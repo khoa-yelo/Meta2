@@ -25,7 +25,7 @@ LAYER_SPEC = {  # value column, detection column (the layers of the baseline-bui
     "ko_humann": ("clr", "proportion_mapped"), "pathway_humann": ("clr", "proportion_mapped"),   # read-based function layers (HUMAnN 3)
 }
 ALPHA = 0.05
-MISSING_PREV = 0.70
+MISSING_PREV = 0.975   # absence is called in the same 2.5 % tail as the range: a feature lacked by >2.5 % of healthy adults of the band is not 'missing'
 OUTSIDE_EXPECTED = 0.05   # fraction of assessed features outside p2.5–p97.5 under the reference
 
 

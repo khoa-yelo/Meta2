@@ -133,7 +133,7 @@ Definitions:
   For assembly bundles the gene layers use the percentile grid of the sample's quality band.
 - `call`: `low` below the reference 2.5th percentile, `high` above the 97.5th, `within` otherwise; `not_assessable` when the
   feature has no percentiles in the bundle or the value is under the detection floor (0.05 copies per genome on gene layers
-  of assembly bundles); `expected_but_missing` when a feature present in at least 70 % of reference samples of the same
+  of assembly bundles); `expected_but_missing` when a feature present in at least 97.5 % of reference samples of the same
   quality band was not detected.
 - `call_fdr`: `low`/`high` only if the two-sided tail probability survives Benjamini–Hochberg across the sample's features
   in that layer; otherwise `within_after_fdr`.

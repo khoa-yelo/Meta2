@@ -410,7 +410,7 @@ def write_report(r: dict, bundle: Bundle, out: str, calibration_id: str):
                 L += [f"### {sid}\n", with_name(g.head(10))[["layer", "feature_id", "name", "band", "value", "percentile", "call"]].round(3).to_markdown(index=False), ""]
         miss = sc[sc["call"] == "expected_but_missing"]
         ebm = miss.groupby(["analysis_id", "layer"]).size().unstack(fill_value=0)
-        L += ["## Expected-but-missing features (reference prevalence ≥ 0.70 in the sample's band, not detected)\n", ebm.to_markdown() if len(ebm) else "none", ""]
+        L += ["## Expected-but-missing features (reference prevalence ≥ 0.975 in the sample's band, not detected)\n", ebm.to_markdown() if len(ebm) else "none", ""]
         if len(miss):
             L += ["Listed by name for taxonomy layers (up to 40 per layer; gene and pathway layers by identifier, first 40):\n"]
             for (sid, layer), g in miss.groupby(["analysis_id", "layer"]):

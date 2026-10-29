@@ -152,11 +152,13 @@ cat example_report/report.md
 
 The bundle `gut-reads-adult-global-v0.2-lenient` must already be unpacked under `$CHECKGM_BUNDLES`, which the previous
 section explains how to arrange. The sample is then scored on the family, genus and species layers, in quality band
-`high` at 45 million reads, with 28, 56 and 102 features assessed and 187 score rows in total. On every layer the
+`high` at 45 million reads, with 28, 56 and 102 features assessed and 186 score rows in total. On every layer the
 fraction of features outside the reference band is 0.000 and no layer shows a significant excess, as it must be for a
-profile sitting at the reference medians. One family (Coprobacillaceae) is listed as expected but missing, because the
-synthetic profile carries no species of that family although at least 70 % of healthy adults in the same depth band do,
-and the whole command takes 16 s of wall time on one CPU core (`docs/validation.md`, section 6). A real sample has a
+profile sitting at the reference medians. No feature is listed as expected but missing: that call is made only for a
+feature carried by at least 97.5 % of healthy adults in the same depth band (the same 2.5 % tail that bounds the range),
+and the most widely carried family the synthetic profile lacks, Coprobacillaceae, is carried by 76 % of them
+(it was listed under the earlier 70 % rule). The whole command takes 16 s of wall time on one CPU core
+(`docs/validation.md`, section 6). A real sample has a
 few features in the tails; the held-out healthy cohorts of
 `docs/validation.md` show what that looks like. If you have HUMAnN 3 tables for the same sample, add
 `--humann-genefamilies S_genefamilies.tsv --humann-pathabundance S_pathabundance.tsv` to score the KO and pathway

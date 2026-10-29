@@ -91,7 +91,7 @@ def panel(ax, d, xl, ticks, title):
         ax.add_patch(plt.Rectangle((r.q1, y - 0.3), r.q3 - r.q1, 0.6, facecolor=T.INK["axis"], edgecolor="none", zorder=3))
         ax.plot([0, 0], [y - 0.34, y + 0.34], color=T.INK["secondary"], lw=0.8, zorder=4)
         if r.call == "absent":
-            ax.scatter([xl[0] + 0.3], [y], s=22, zorder=5, **T.MISSING_RING); txt = "absent; carried by ≥ 70 % of healthy adults"
+            ax.scatter([xl[0] + 0.3], [y], s=22, zorder=5, **T.MISSING_RING); txt = "absent; carried by ≥ 97.5 % of healthy adults"
         else:
             out_lo, out_hi = r.x < xl[0] + 0.3, r.x > xl[1] - 0.3; xs = float(np.clip(r.x, xl[0] + 0.3, xl[1] - 0.3))
             ax.scatter([xs], [y], s=30, marker="<" if out_lo else (">" if out_hi else "o"), color=colour(r.call, r.pct), edgecolor=T.INK["surface"], linewidth=0.5, zorder=6)

@@ -48,7 +48,7 @@ Layers: `taxonomy_family`, `taxonomy_genus`, `ko_eggnog`, `ko_kofam`, `pfam`, `m
 | `feature_id` | NCBI taxid as a string for taxonomy layers; KO id (`K00001`), Pfam accession, KEGG module id, or MetaCyc pathway id otherwise |
 | `n_detected`, `n_studies` | reference samples and studies in which the feature was detected |
 | `prevalence_weighted` | study-weighted detection prevalence over the pool |
-| `prevalence_band_<b>`, `prevalence_ci_low_<b>`, `prevalence_ci_high_<b>`, `n_band_<b>` | the same within quality band `b` (Wilson 95 % interval); `prevalence_band_<b> >= 0.70` defines "expected" for the expected-but-missing call |
+| `prevalence_band_<b>`, `prevalence_ci_low_<b>`, `prevalence_ci_high_<b>`, `n_band_<b>` | the same within quality band `b` (Wilson 95 % interval); `prevalence_band_<b> >= 0.975` defines "expected" for the expected-but-missing call |
 | `p1 … p99` | study-weighted percentiles of the value among samples in which the feature was detected (`p2_5` = 2.5th, `p97_5` = 97.5th) |
 | `p<q>_band_<b>`, `n_detected_band_<b>` | assembly gene layers only: the same percentiles within band `b`, used when `percentiles_within_band_layers` lists the layer |
 | `p2_5_ci_low/high`, `p97_5_ci_low/high` | study-bootstrap 95 % intervals on the two band edges |
