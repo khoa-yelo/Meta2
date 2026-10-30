@@ -4,8 +4,9 @@ Each model is an L1-penalised logistic regression on standardized checkgm percen
 workspace (read pipeline: scripts/s16_health_score_B.py; assembly pipeline: scripts/s8_export_assembly_model.py, the
 leave-one-study-out pipeline of scripts/s8_evaluate.py refitted on all 11 case/control studies) and exported whole — intercept, and per feature its coefficient together with
 the StandardScaler centre and scale — so that applying it needs neither sklearn nor that workspace. The score is the
-decision function of the disease class, `intercept + sum coef * (value - mean) / scale`: higher is more case-like. It is
-not a probability, and the export carries no calibration that would make it one; only its ordering was validated
+negative of the decision function of the disease class, `-(intercept + sum coef * (value - mean) / scale)`: higher is
+healthier (the manuscripts' checkGM-WI). The stored coefficients stay those of the fit, where higher is more case-like;
+score_assessment and explain report the negated values. It is not a probability, and the export carries no calibration that would make it one; only its ordering was validated
 (leave-one-study-out AUROC, results/s16/health_score_B.md and results/s8/report_loso_l1.md).
 
 One model per pipeline, and the match is enforced rather than documented. The read model's features are percentiles of
@@ -319,12 +320,14 @@ def score_assessment(assessed_dir, model=None) -> pd.DataFrame:
     have been fitted on that pipeline.
 
     Columns: analysis_id (the sample id, named as every other checkgm table names it, so that this merges with
-    summaries.tsv), score (the decision function; higher = more case-like), n_features_present / n_features_absent over
-    the model's features, and top_features, the TOP_IN_SUMMARY largest contributions as '<feature> <signed amount>'.
+    summaries.tsv), score (minus the decision function; higher = healthier), n_features_present / n_features_absent over
+    the model's features, and top_features, the TOP_IN_SUMMARY largest contributions as '<feature> <signed amount>' (+ raises
+    the score, towards healthier).
     The absence count belongs next to the score: a sample assessed against a bundle that carries few of the model's
     features still gets a number, and the number is then mostly the model's view of what the sample does not have."""
     V, present, m = _load(assessed_dir, model)
     C, s = _contributions(V, m)
+    C, s = -C, -s   # higher = healthier
     names = np.array(V.columns)
     order = np.argsort(-np.abs(C), axis=1)[:, :TOP_IN_SUMMARY]
     top = ["; ".join(f"{names[j]} {C[i, j]:+.3f}" for j in order[i]) for i in range(len(V))]
@@ -337,8 +340,8 @@ def explain(assessed_dir, sample, model=None, top=15) -> pd.DataFrame:
     """Per-feature contributions for one sample, largest absolute contribution first.
 
     Columns: feature, layer, feature_id (the summaries.tsv column for a summary feature), present, value, mean, scale,
-    z, coef, contribution. `top` rows, or all of them for top=None or top <= 0. The score is the intercept plus the sum
-    of every contribution, not of the rows shown, so both are attached as .attrs['intercept'] and .attrs['score']."""
+    z, coef (as fitted, higher = more case-like), contribution (-coef * z; + raises the score, towards healthier). `top` rows, or all of them for top=None or top <= 0. The score is the intercept plus the sum
+    of every contribution, not of the rows shown, so both are attached as .attrs['intercept'] (negated with the score) and .attrs['score']."""
     V, present, m = _load(assessed_dir, model)
     sid = str(sample)
     if sid not in V.index:
@@ -348,6 +351,7 @@ def explain(assessed_dir, sample, model=None, top=15) -> pd.DataFrame:
                          f"({len(V.index)} sample(s), and any sample that could not be placed is in rejections.tsv)")
     i = V.index.get_loc(sid)
     C, s = _contributions(V, m)
+    C, s = -C, -s   # higher = healthier
     mean = np.array([float(f["mean"]) for f in m["features"]]); scale = np.array([float(f["scale"]) for f in m["features"]])
     v = V.to_numpy(dtype=float)[i]
     out = pd.DataFrame({"feature": V.columns.to_numpy(), "layer": [lay for _, lay, _ in m["parsed"]],
@@ -357,5 +361,5 @@ def explain(assessed_dir, sample, model=None, top=15) -> pd.DataFrame:
     out = out.iloc[np.argsort(-np.abs(out["contribution"].to_numpy()), kind="stable")].reset_index(drop=True)
     if top is not None and top > 0:
         out = out.head(int(top)).copy()
-    out.attrs["intercept"] = float(m["intercept"]); out.attrs["score"] = float(s[i])
+    out.attrs["intercept"] = -float(m["intercept"]); out.attrs["score"] = float(s[i])
     return out

@@ -59,7 +59,7 @@ Five commands cover the whole workflow for one sample, and a sixth, `compare`, c
 | `setup` | downloads the reference baselines (`setup bundles`), or a pipeline's reference databases (`setup db`) |
 | `profile` | runs a measurement pipeline on raw reads: assembly, or MetaPhlAn 3 |
 | `assess` | places a sample against its baseline — percentiles, calls, report and figure |
-| `score` | the supervised health score, computed from an `assess` output; one model ships per pipeline (read, assembly) and the one matching the assessment's baseline is applied |
+| `score` | the supervised health score, computed from an `assess` output; higher is healthier; one model ships per pipeline (read, assembly) and the one matching the assessment's baseline is applied |
 | `end-to-end` | `profile`, then `assess`, then `score`, under one output directory |
 | `compare` | compares two groups of assessed samples feature by feature, in percentile points of the reference, with a stratified rank test (see [Comparing two groups](#comparing-two-groups)) |
 

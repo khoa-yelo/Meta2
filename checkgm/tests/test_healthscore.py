@@ -119,15 +119,15 @@ def test_load_model_missing_and_unparseable(tmp_path):
 
 # --------------------------------------------------------------------------------------------- the arithmetic
 
-def test_score_is_the_decision_function(tmp_path):
+def test_score_is_minus_the_decision_function(tmp_path):
     d = reads_assessment(tmp_path)
     m = hs.load_model(toy_model(str(tmp_path / "m.json")))
     r = hs.score_assessment(d, m).set_index("analysis_id")
-    want_s1 = -0.5 + 0.4 * (90 - 50) / 20 + -0.2 * (30 - 40) / 10 + 2.0 * (0.09 - 0.05) / 0.02
+    want_s1 = -(-0.5 + 0.4 * (90 - 50) / 20 + -0.2 * (30 - 40) / 10 + 2.0 * (0.09 - 0.05) / 0.02)
     assert r.loc["S1", "score"] == pytest.approx(want_s1)
     assert r.loc["S1", "n_features_present"] == 3 and r.loc["S1", "n_features_absent"] == 0
     # S2 carries one feature, expected-but-missing, so its percentile entered the fit as 0 and does so here
-    want_s2 = -0.5 + 0.4 * (hs.ABSENT - 50) / 20 + -0.2 * (hs.ABSENT - 40) / 10 + 2.0 * (0.05 - 0.05) / 0.02
+    want_s2 = -(-0.5 + 0.4 * (hs.ABSENT - 50) / 20 + -0.2 * (hs.ABSENT - 40) / 10 + 2.0 * (0.05 - 0.05) / 0.02)
     assert r.loc["S2", "score"] == pytest.approx(want_s2)
     assert r.loc["S2", "n_features_present"] == 1   # only the summary feature; the taxon's percentile is NaN
     assert r.loc["S2", "n_features_absent"] == 2
@@ -140,7 +140,7 @@ def test_absent_feature_takes_zero_not_the_mean(tmp_path):
     m = hs.load_model(toy_model(str(tmp_path / "m.json")))
     e = hs.explain(d, "S1", m).set_index("feature")
     assert e.loc["genus:816", "value"] == 0.0 and not e.loc["genus:816", "present"]
-    assert e.loc["genus:816", "contribution"] == pytest.approx(-0.2 * (0.0 - 40) / 10)
+    assert e.loc["genus:816", "contribution"] == pytest.approx(0.2 * (0.0 - 40) / 10)
 
 
 def test_explain_ranks_by_absolute_contribution_and_sums_to_the_score(tmp_path):
@@ -168,7 +168,7 @@ def test_shipped_model_scores_a_real_shaped_assessment(tmp_path):
     d = write_assessment(str(tmp_path / "A"), [("S1", layer, fid, 77.0, "within")], [("S1", layer, 0.05, 0, READS)])
     r = hs.score_assessment(d, m)
     rest = sum(float(g["coef"]) * (hs.ABSENT - float(g["mean"])) / float(g["scale"]) for g in m["features"][1:])
-    assert r.loc[0, "score"] == pytest.approx(m["intercept"] + f["coef"] * (77.0 - f["mean"]) / f["scale"] + rest)
+    assert r.loc[0, "score"] == pytest.approx(-(m["intercept"] + f["coef"] * (77.0 - f["mean"]) / f["scale"] + rest))
     assert r.loc[0, "n_features_present"] == 1
     assert len(r.loc[0, "top_features"].split("; ")) == hs.TOP_IN_SUMMARY
 
@@ -200,14 +200,14 @@ def test_assembly_assessment_scores_with_the_assembly_model(tmp_path):
     for f, (kind, lay, key) in zip(m["features"], m["parsed"]):
         v = 77.0 if (kind, lay, key) == ("pct", layer, fid) else 0.2 if (kind, lay, key) == ("summary", "taxonomy_genus", "frac_outside_raw") else 0.0
         want += float(f["coef"]) * (v - float(f["mean"])) / float(f["scale"])
-    assert r.loc[0, "score"] == pytest.approx(want)
+    assert r.loc[0, "score"] == pytest.approx(-want)
     assert r.loc[0, "score"] == pytest.approx(hs.score_assessment(d, hs.load_model(pipeline="assembly")).loc[0, "score"])
     # present: the percentile, plus each summary feature of the three layers the assessment summarised
     n_summary = sum(1 for k, lay, _ in m["parsed"] if k == "summary" and lay in {"taxonomy_genus", "ko_eggnog", "pfam"})
     assert r.loc[0, "n_features_present"] == 1 + n_summary
     assert r.loc[0, "n_features_absent"] == len(m["features"]) - 1 - n_summary
     e = hs.explain(d, "S1", top=None)
-    assert e.attrs["score"] == pytest.approx(want) and len(e) == len(m["features"])
+    assert e.attrs["score"] == pytest.approx(-want) and len(e) == len(m["features"])
 
 
 def test_read_model_on_an_assembly_assessment_is_refused(tmp_path):

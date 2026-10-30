@@ -822,7 +822,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("score", help="the supervised health score, from an assess output",
                        description="Apply the shipped health score to a directory 'checkgm assess' wrote. The score is an L1-penalised logistic "
-                                   "regression over reference percentiles, reported here as a decision function: higher is more case-like. "
+                                   "regression over reference percentiles, reported here as minus its decision function: higher is healthier. "
                                    "One model ships per pipeline and the one matching the assessment's baseline is used: the read model "
                                    "(fitted on 9,097 samples from 37 read-pipeline studies) for gut-reads-* assessments, the assembly model "
                                    "(fitted on 11 assembly case/control studies) for gut-assembly-* assessments. It is a research "
