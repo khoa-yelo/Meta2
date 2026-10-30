@@ -35,6 +35,9 @@ MODEL_FILENAME = "health_score_model.json"   # the copy packaged beside this mod
 MODEL_FILES = {"reads": MODEL_FILENAME,
                "assembly": "health_score_model_assembly.json"}   # results/s8/health_score_A_model.json in the workspace
 PIPELINE_WORD = {"reads": "read", "assembly": "assembly"}
+# Where a score falls among healthy and control samples, per pipeline: its 0th..100th percentiles over the out-of-sample
+# scores of the evaluation (each study scored by a model fitted without it; scripts/s20_wi_reference.py in the workspace).
+REFERENCE_FILENAME = "health_score_reference.json"
 
 # A percentile feature is named for its layer with the layer's generic suffix dropped, as the training script built the
 # column names ("taxonomy_species" -> "species:1234", "ko_humann" -> "ko:K01810"); the assembly layers keep their full
@@ -313,6 +316,27 @@ def model_for(assessed_dir, model=None) -> dict:
     return _model(model, assessment_pipeline(assessed_dir, scores, summaries), assessed_dir)
 
 
+def healthy_reference(model: dict):
+    """The stored score distribution of the shipped model `model`, or None for any other model: it describes that fit only."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), REFERENCE_FILENAME), encoding="utf-8") as fh:
+        ref = json.load(fh).get(model_pipeline(model))
+    if ref is None or len(model["features"]) != ref["model_n_features"] or float(model["intercept"]) != ref["model_intercept"]:
+        return None
+    return ref
+
+
+def healthy_percentile(scores, model: dict) -> np.ndarray:
+    """The percent of healthy and control samples scoring lower than each score (higher = healthier; 0 to 100). All NaN for a
+    model other than the shipped one. It places a score among samples of other studies, and whole studies differ, so a low
+    percentile can reflect the study as well as the sample; it is not a probability of disease. It holds for a sample new to
+    the model: a sample of a training study is scored in-sample (assembly: AUROC near 1.0 against 0.50-0.83 out of sample)."""
+    s = np.asarray(scores, dtype=float)
+    ref = healthy_reference(model)
+    if ref is None:
+        return np.full(s.shape, np.nan)
+    return np.interp(s, ref["quantiles"], np.arange(101.0))
+
+
 def score_assessment(assessed_dir, model=None) -> pd.DataFrame:
     """Score every sample an assessment placed: one row per sample with the score and the features that moved it most.
 
@@ -320,7 +344,8 @@ def score_assessment(assessed_dir, model=None) -> pd.DataFrame:
     have been fitted on that pipeline.
 
     Columns: analysis_id (the sample id, named as every other checkgm table names it, so that this merges with
-    summaries.tsv), score (minus the decision function; higher = healthier), n_features_present / n_features_absent over
+    summaries.tsv), score (minus the decision function; higher = healthier), healthy_percentile (healthy_percentile()),
+    n_features_present / n_features_absent over
     the model's features, and top_features, the TOP_IN_SUMMARY largest contributions as '<feature> <signed amount>' (+ raises
     the score, towards healthier).
     The absence count belongs next to the score: a sample assessed against a bundle that carries few of the model's
@@ -331,7 +356,7 @@ def score_assessment(assessed_dir, model=None) -> pd.DataFrame:
     names = np.array(V.columns)
     order = np.argsort(-np.abs(C), axis=1)[:, :TOP_IN_SUMMARY]
     top = ["; ".join(f"{names[j]} {C[i, j]:+.3f}" for j in order[i]) for i in range(len(V))]
-    return pd.DataFrame({"analysis_id": V.index.to_numpy(), "score": s,
+    return pd.DataFrame({"analysis_id": V.index.to_numpy(), "score": s, "healthy_percentile": healthy_percentile(s, m),
                          "n_features_present": present.sum(axis=1), "n_features_absent": (~present).sum(axis=1),
                          "top_features": top})
 

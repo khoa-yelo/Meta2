@@ -306,3 +306,22 @@ def test_raw_json_model_is_accepted(tmp_path):
         hs.score_assessment(d, hs.load_model(p)).loc[0, "score"])
     with pytest.raises(ValueError, match="presence"):
         hs.score_assessment(d, {"intercept": 0.0, "features": [{"name": "present:s__x", "coef": 1.0, "mean": 0.0, "scale": 1.0}]})
+
+
+# --------------------------------------------------------------------------------------------- the healthy percentile
+
+@pytest.mark.parametrize("pipeline", ["reads", "assembly"])
+def test_shipped_model_has_a_healthy_reference(pipeline):
+    m = hs.load_model(pipeline=pipeline)
+    ref = hs.healthy_reference(m)   # None would mean the model was refitted without re-running s20_wi_reference.py
+    assert ref is not None and len(ref["quantiles"]) == 101
+    q = np.array(ref["quantiles"])
+    assert (np.diff(q) >= 0).all()
+    assert hs.healthy_percentile([q[50]], m)[0] == pytest.approx(50, abs=1)
+    assert hs.healthy_percentile([q[0] - 100, q[100] + 100], m).tolist() == [0.0, 100.0]
+
+
+def test_other_models_get_no_healthy_percentile(tmp_path):
+    d = reads_assessment(tmp_path)
+    m = hs.load_model(toy_model(str(tmp_path / "m.json")))
+    assert hs.score_assessment(d, m)["healthy_percentile"].isna().all()

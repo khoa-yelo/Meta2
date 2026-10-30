@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- 2026-10-30, **`checkgm score` reports higher = healthier, and adds `healthy_percentile`.** The `score` column,
+  `top_features` and the `--explain` contributions are now minus the decision function (the manuscripts' checkGM-WI): **the
+  sign of `score` is reversed**. The stored coefficients are unchanged. `healthy_percentile` is the percent of healthy and
+  control samples scoring lower, from the out-of-sample scores of the evaluation (`health_score_reference.json`; read 4,776
+  samples of 20 studies, assembly 887 controls of 11 case/control studies; `scripts/s20_wi_reference.py`). It is empty for a
+  model other than the shipped one. Each study's controls placed against the other studies have a median percentile of
+  7 to 82 (read) and 11 to 80 (assembly), so it carries study effects, and it is not a probability of disease.
+
 - 2026-10-29, **the solver is seeded, and the read model is refitted with the seed.** Every liblinear fit in the
   evaluation and export scripts (`scripts/s8_evaluate.py`, `scripts/s16_health_score_B.py`,
   `scripts/s16_loso_predictions_B.py`) now passes `random_state` (20261020), so a rerun reproduces its predictions

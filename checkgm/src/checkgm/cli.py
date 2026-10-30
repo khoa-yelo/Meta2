@@ -628,6 +628,9 @@ def cmd_health_score(a) -> int:
                   f"{len(model['features'])} features ({ids}), which 99% of the reference cohort exceeds; their score "
                   f"sits near the intercept and says little about the sample. Check that the assessment used a "
                   f"{base} baseline and that the profile is not unusually sparse.", file=sys.stderr)
+    if model.get("pipeline") == "assembly" and t["healthy_percentile"].notna().any():
+        print("note: healthy_percentile is less certain on the assembly pipeline: its reference is 887 controls of 11 "
+              "case/control studies, with no healthy-only cohort.", file=sys.stderr)
     os.makedirs(a.out, exist_ok=True)
     p = os.path.join(a.out, "health_score.tsv")
     t.to_csv(p, sep="\t", index=False)
@@ -822,7 +825,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("score", help="the supervised health score, from an assess output",
                        description="Apply the shipped health score to a directory 'checkgm assess' wrote. The score is an L1-penalised logistic "
-                                   "regression over reference percentiles, reported here as minus its decision function: higher is healthier. "
+                                   "regression over reference percentiles, reported here as minus its decision function: higher is healthier. healthy_percentile places the score among healthy and control samples of the evaluation (out of sample); it is not a probability of disease. "
                                    "One model ships per pipeline and the one matching the assessment's baseline is used: the read model "
                                    "(fitted on 9,097 samples from 37 read-pipeline studies) for gut-reads-* assessments, the assembly model "
                                    "(fitted on 11 assembly case/control studies) for gut-assembly-* assessments. It is a research "
