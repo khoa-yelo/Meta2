@@ -26,7 +26,7 @@ P = os.environ.get("CHECKGM_PROJECT") or "/home/classes/bios/270/khoa/meta2/proj
 sys.path.insert(0, f"{P}/scripts")
 import s19_age_signature as S19   # noqa: E402  (the ageing cohort rule, imported rather than restated)
 
-t0 = time.time(); NJ = int(os.environ.get("SLURM_CPUS_PER_TASK", 1)); CS = [0.003, 0.01, 0.03, 0.1]
+t0 = time.time(); NJ = int(os.environ.get("SLURM_CPUS_PER_TASK", 1)); CS = [0.003, 0.01, 0.03, 0.1]; SEED = 20261020   # as s8_evaluate.SEED
 S = pd.read_csv(f"{P}/work/s11/pipeB/samples.tsv", sep="\t", low_memory=False)
 S = S[S.role.isin(["reference_pool", "heldout_healthy", "case_control"]) & S.status.isin(["included", "NOT_CONTROL"])].copy()
 S["y"] = S.condition.ne("control").astype(int)
@@ -47,7 +47,8 @@ print(f"samples {len(S)}, features {Xm.shape[1]}; eval {len(EVAL)}, age studies 
 
 
 def model(C):
-    return make_pipeline(StandardScaler(), LogisticRegression(penalty="l1", C=C, solver="liblinear", class_weight="balanced", max_iter=2000))
+    return make_pipeline(StandardScaler(), LogisticRegression(penalty="l1", C=C, solver="liblinear", class_weight="balanced", max_iter=2000,
+                                                              random_state=SEED))  # liblinear shuffles; seeded 2026-10-29
 
 
 def fold(test_study):

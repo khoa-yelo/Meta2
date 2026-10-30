@@ -125,7 +125,8 @@ def rf():
 
 def l1(C):
     return make_pipeline(StandardScaler(), LogisticRegression(penalty="l1", C=C, solver="liblinear",
-                                                              class_weight="balanced", max_iter=2000))
+                                                              class_weight="balanced", max_iter=2000,
+                                                              random_state=SEED))  # liblinear shuffles; seeded 2026-10-29
 
 
 def fit_predict(Mtr, ytr, gtr, Mte):

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- 2026-10-29, **the solver is seeded, and the read model is refitted with the seed.** Every liblinear fit in the
+  evaluation and export scripts (`scripts/s8_evaluate.py`, `scripts/s16_health_score_B.py`,
+  `scripts/s16_loso_predictions_B.py`) now passes `random_state` (20261020), so a rerun reproduces its predictions
+  exactly; before, liblinear's coordinate order was drawn from the global random state. The shipped read model
+  (`health_score_model.json`) was refitted by the same export with the seed: C is unchanged (0.01) and it now has 103
+  features rather than 104 (one genus, NCBI 172900, coefficient -0.0085, drops out). The other coefficients move by at
+  most 0.008, and over the 9,123 cohort scorings a sample's score moves by at most 0.015 (score SD 1.49; Spearman
+  correlation with the old scores above 0.99999). The low-feature threshold is unchanged (median 34 features present, 1st percentile 12). The assembly
+  model has no missing-count feature and is not refitted.
 - 2026-10-21, **the health score is shipped for the assembly pipeline too.** `checkgm score` used to refuse every
   assembly assessment, because its only model was fitted on read-pipeline percentiles. A second model,
   `health_score_model_assembly.json`, is now packaged: the L1-penalised logistic regression of the assembly benchmark
@@ -10,7 +19,7 @@
   studies (2,294 samples, 855 non-zero coefficients). `score` now picks the model from the assessment's baseline
   (`gut-reads-*` or `gut-assembly-*`, or failing a bundle id the layers scored). An assessment that identifies as neither
   is still refused, and so is an explicit `--model` fitted on the other pipeline. The low-feature note uses the model's
-  own threshold (`thin_features`: 12 of 104 for the read model, 279 of 855 for the assembly one).
+  own threshold (`thin_features`: 12 of 103 for the read model, 279 of 855 for the assembly one).
 
 - 2026-10-06, **the two pipelines are named after what they do, not by codename.** `tierA` becomes `assembly` and
   `pipelineB` becomes `read`, matching the words the CLI already used in `--pipeline assembly|read`. The word "tier"

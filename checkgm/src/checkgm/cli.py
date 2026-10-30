@@ -517,7 +517,7 @@ def _add(p, *names, out: str | None = None):
 
 # Below this many of the health score's features present, the score is near its intercept and carries little sample
 # information. Set from the cohort the model was fitted on: the 1st percentile of features present per sample, over the
-# 9,123 read-pipeline out-of-sample scorings (median 34 of 104, p1 = 12), so it marks the genuinely sparse tail. The
+# 9,123 read-pipeline out-of-sample scorings (median 34 of 103, p1 = 12), so it marks the genuinely sparse tail. The
 # assembly model carries its own value ("thin_features", the same percentile over its 2,294 training samples), which
 # takes precedence; this one is the read model's and the fallback for a model file that carries none.
 THIN_FEATURES = 12
@@ -614,7 +614,7 @@ def cmd_health_score(a) -> int:
         return 0
     t = healthscore.score_assessment(a.assessed, model)
     # An absent feature is filled with the value the fit used for one, so absence is the normal reading rather than
-    # missing data: over the 9,123 scored cohort samples the median carries just 34 of the 104 features, and 97% carry
+    # missing data: over the 9,123 scored cohort samples the median carries just 34 of the 103 features, and 97% carry
     # fewer than half, so a "most features absent" warning would fire on almost every legitimate sample. The threshold
     # is therefore taken from that distribution — the 1st percentile is 12 features — and flags only a sample sparse
     # even by this model's standards, where the score is close to the intercept whatever the sample holds.

@@ -116,7 +116,7 @@ def test_score_runs_on_an_assessment_and_says_when_the_model_barely_overlaps(rea
     is legitimate arithmetic and must still produce a number, but it must not pass silently.
 
     The threshold matters as much as the warning. An absent feature is filled with the value the fit used for one, and
-    sparse presence is normal here: over the 9,123 scored cohort samples the median carries 34 of the 104 features and
+    sparse presence is normal here: over the 9,123 scored cohort samples the median carries 34 of the 103 features and
     97% carry fewer than half, so a "most features absent" rule would fire on nearly every real sample and tell the
     user something false. It is set at the 1st percentile of that distribution instead, and
     test_score_does_not_warn_on_an_ordinary_sample below pins the quiet side."""
@@ -128,7 +128,7 @@ def test_score_runs_on_an_assessment_and_says_when_the_model_barely_overlaps(rea
     assert r.returncode == 0, r.stderr
     t = pd.read_csv(tmp_path / "hs" / "health_score.tsv", sep="\t")
     assert len(t) == 1 and t["score"].notna().all()
-    assert "fewer than 12 of the model's 104 features" in r.stderr
+    assert "fewer than 12 of the model's 103 features" in r.stderr
 
 
 def test_setup_dry_run_transfers_nothing_and_states_the_size(tmp_path):
@@ -174,7 +174,7 @@ def test_every_public_command_has_help_and_appears_in_the_top_level_help():
                     reason="needs the real read-based baseline, which is not redistributed with the source")
 def test_score_does_not_warn_on_an_ordinary_sample(tmp_path):
     """The quiet side of the threshold above, on the real baseline and the README's own example: this profile carries
-    40 of the 104 features, above the cohort's 1st percentile of 12, so it must be scored without a note. An earlier
+    40 of the 103 features, above the cohort's 1st percentile of 12, so it must be scored without a note. An earlier
     version of the rule used half the features and warned here, which would have been wrong on 97% of real samples."""
     refs = "/home/classes/bios/270/khoa/meta2/project/refs"
     out = tmp_path / "assessed"
@@ -186,4 +186,4 @@ def test_score_does_not_warn_on_an_ordinary_sample(tmp_path):
     assert r.returncode == 0, r.stderr
     assert r.stderr.strip() == "", r.stderr
     t = pd.read_csv(tmp_path / "hs" / "health_score.tsv", sep="\t")
-    assert len(t) == 1 and 12 <= int(t["n_features_present"].iloc[0]) <= 104
+    assert len(t) == 1 and 12 <= int(t["n_features_present"].iloc[0]) <= 103
