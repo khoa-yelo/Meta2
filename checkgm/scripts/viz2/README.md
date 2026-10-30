@@ -15,15 +15,16 @@ CHECKGM_PROJECT=$PWD REFMB_PROJECT=$PWD python scripts/viz2/prep.py
 Rscript scripts/viz2/figures.R            # or: Rscript scripts/viz2/figures.R fig3 fig4
 ```
 
-Both scripts expect the project workspace rather than this repository, and neither is portable as it stands. The
-project root is hard-coded at the top of each (`P`), so they only run where that tree actually lives. `prep.py`
-additionally imports two helpers from `scripts/viz/`, which take the root from the environment instead and fail with a
-plain error when it names anything that is not a project directory. Running them elsewhere therefore means editing `P`
-as well as exporting the variable. Which variable is read depends on the copy, the rename of the tool being unfinished
-here: `tokens.py` as shipped reads `CHECKGM_PROJECT`, while `prep.py` still exports the older `REFMB_PROJECT`, which
-is the name the workspace's own `tokens.py` reads. Setting both costs nothing and is the safe course.
+The scripts expect the project workspace rather than this repository. Each takes the project root from
+`CHECKGM_PROJECT` (`REFMB_PROJECT` is still accepted) and falls back to the original workspace path, so running them
+elsewhere means exporting the variable to a directory laid out like the workspace. `prep.py` imports two helpers from
+`scripts/viz/`; `prep.py` and `prep_select.py` take the presence/absence rule from `scripts/viz_final/calls.py`
+(missing only where at least 97.5 % of the reference adults of the sample's depth band carry the feature, the package's
+`MISSING_PREV`); `prep.py`, `prep_select.py` and `prep_age.py` take the age cohorts from `scripts/s19_age_signature.py`.
+`prep_age.py` writes the data of the ageing figure. These copies are synced with the workspace as of the
+BICOB v20 / journal v0.56 builds.
 
-The Python side needs the project environment (pandas, numpy, pyarrow). The R side loads ggplot2, patchwork, dplyr,
+The Python side needs the project environment (pandas, numpy, pyarrow, scipy, statsmodels, scikit-learn). The R side loads ggplot2, patchwork, dplyr,
 tidyr, readr and scales, and needs two more that no `library()` call names. `ragg` is called as `ragg::agg_png` by the
 `save_fig` helper that every figure goes through, and the same helper writes its PDF with `cairo_pdf`, so a
 cairo-enabled R is required too. Both are satisfied in the project's R environment, which is why nothing has ever

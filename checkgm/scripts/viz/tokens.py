@@ -10,15 +10,15 @@ import matplotlib
 matplotlib.use("Agg")
 from matplotlib import font_manager, rcParams
 
-# Project root: CHECKGM_PROJECT in the environment; when unset, the directory two levels above this file (the scripts live in
+# Project root: REFMB_PROJECT in the environment; when unset, the directory two levels above this file (the scripts live in
 # <project>/scripts/viz/). Every figure script reads paths from here, so the scripts can be copied into the public
 # repository unchanged; there the fallback is not a project directory and the check below fails with a plain message.
 _DEFAULT_P = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-P = os.environ.get("CHECKGM_PROJECT") or _DEFAULT_P
+P = os.environ.get("REFMB_PROJECT") or _DEFAULT_P
 if not os.path.isdir(P) or not os.path.isdir(os.path.join(P, "resources")) or not os.path.isdir(os.path.join(P, "refs")):
     raise FileNotFoundError(
-        f"checkgm project root not found: CHECKGM_PROJECT is {os.environ.get('CHECKGM_PROJECT')!r} and the fallback {_DEFAULT_P!r} is not a project directory "
-        "(a project root holds resources/, refs/, work/ and results/). Set CHECKGM_PROJECT=/path/to/project before running the figure scripts.")
+        f"refmb project root not found: REFMB_PROJECT is {os.environ.get('REFMB_PROJECT')!r} and the fallback {_DEFAULT_P!r} is not a project directory "
+        "(a project root holds resources/, refs/, work/ and results/). Set REFMB_PROJECT=/path/to/project before running the figure scripts.")
 # curatedMetagenomicData 3 sample metadata (used by fig2 panel c only); lives beside the project in the development checkout
 CMD3_META = os.environ.get("REFMB_CMD3_META", os.path.join(os.path.dirname(P), "cmd3", "cmd3_release_sampleMetadata.csv"))
 
@@ -85,7 +85,7 @@ def print_profile():
         "axes.edgecolor": INK["axis"], "axes.linewidth": 0.5, "xtick.color": INK["muted"], "ytick.color": INK["muted"],
         "axes.labelcolor": INK["secondary"], "text.color": INK["primary"], "grid.color": INK["grid"], "grid.linewidth": 0.4,
         "axes.spines.top": False, "axes.spines.right": False, "lines.linewidth": 1.0, "patch.linewidth": 0.5,
-        "pdf.fonttype": 42, "svg.fonttype": "none", "svg.hashsalt": "checkgm", "figure.dpi": 300, "savefig.dpi": 300,
+        "pdf.fonttype": 42, "svg.fonttype": "none", "svg.hashsalt": "refmb", "figure.dpi": 300, "savefig.dpi": 300,
         "figure.facecolor": INK["surface"], "axes.facecolor": INK["surface"], "savefig.facecolor": INK["surface"],
         "path.simplify": False,
     })
@@ -94,8 +94,8 @@ def print_profile():
 def save(fig, stem, out_dir):
     """Deterministic SVG + PDF at exact width; metadata that would change between runs is removed."""
     os.makedirs(out_dir, exist_ok=True)
-    meta_svg = {"Date": None, "Creator": "checkgm viz", "Title": os.path.basename(stem)}
-    meta_pdf = {"CreationDate": None, "ModDate": None, "Creator": "checkgm viz", "Producer": "matplotlib", "Title": os.path.basename(stem)}
+    meta_svg = {"Date": None, "Creator": "refmb viz", "Title": os.path.basename(stem)}
+    meta_pdf = {"CreationDate": None, "ModDate": None, "Creator": "refmb viz", "Producer": "matplotlib", "Title": os.path.basename(stem)}
     fig.savefig(os.path.join(out_dir, stem + ".svg"), format="svg", metadata=meta_svg, bbox_inches=None)
     fig.savefig(os.path.join(out_dir, stem + ".pdf"), format="pdf", metadata=meta_pdf, bbox_inches=None)
     os.makedirs(os.path.join(out_dir, "_preview"), exist_ok=True)   # PNG preview for visual inspection only; not a deliverable

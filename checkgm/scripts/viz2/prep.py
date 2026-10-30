@@ -5,9 +5,23 @@ import json, os, sys, gzip
 import numpy as np, pandas as pd
 # the project root is taken from the environment, as the README documents, and falls back to the tree this was written in
 P = (os.environ.get("CHECKGM_PROJECT") or os.environ.get("REFMB_PROJECT") or "/home/classes/bios/270/khoa/meta2/project").rstrip("/")
-OUT = f"{P}/figures/v2/data"; os.makedirs(OUT, exist_ok=True)
+OUT = os.environ.get("CHECKGM_FIGDATA") or f"{P}/figures/v2/data"; os.makedirs(OUT, exist_ok=True)   # as s19
 sys.path.insert(0, f"{P}/scripts/viz"); os.environ["REFMB_PROJECT"] = P   # the scripts/viz helpers read this one
 import example_case as EC, fig17_range_report as F17
+# missing at >= 97.5 % band prevalence (2026-10-29): the score tables were written with the earlier 0.70 rule, so every
+# table is re-decided on load (calls.drop_absent drops the expected_but_missing rows whose band prevalence in the scoring
+# bundle is < 0.975: the package now writes no row for them) and every n_missing is recounted (calls.summaries975)
+sys.path.insert(0, f"{P}/scripts/viz_final"); import calls as CL
+_S8B = lambda s_: CL.bundle_s8(EC.STUDY)                                 # work/s8/scores/<study>: that study's LOSO bundle
+_mA0 = pd.read_parquet(f"{P}/work/s12/A/meta.parquet").drop_duplicates("sample"); BOF_A = CL.assembly_bundle_of(_mA0)
+BOF_B = CL.reads_bundle_of(pd.read_parquet(f"{P}/work/s12/B/meta.parquet").drop_duplicates("sample"))
+# Row selections below run on the re-decided calls, so the rows drawn are those the 0.975 rule selects (re-picked
+# 2026-10-29; the rows selected under 0.70 are listed in figures/v2/data_premissing975/rows_fixed_pre975.json).
+def _ebm(path, layers, sample_col="sample"):
+    """the expected_but_missing rows of a score table (written at 0.70), for recounting n_missing at 0.975"""
+    import pyarrow.dataset as _d
+    return _d.dataset(path).to_table(columns=[sample_col, "layer", "feature_id", "band", "call"],
+                                     filter=(_d.field("call") == "expected_but_missing") & _d.field("layer").isin(layers)).to_pandas()
 tax = pd.read_parquet(f"{P}/resources/backbone/ncbi_taxonomy.parquet", columns=["taxid", "name"]); NAME = dict(zip(tax.taxid.astype(str), tax.name))
 LAYER = {"taxonomy_family": "Family", "taxonomy_genus": "Genus", "taxonomy_species": "Species", "ko_eggnog": "KO (eggNOG)", "ko_kofam": "KO (KOfam)", "pfam": "Pfam",
          "module": "KEGG module", "ko_humann": "KO", "pathway_humann": "Pathway"}
@@ -19,6 +33,13 @@ fam = r[r.group.str.startswith("Bacterial") & r.label.isin(keep)]
 miss = r[r.call == "absent"]
 ko = r[r.label.str.contains("K20707|K03088")]
 f1 = pd.concat([fam, miss, ko]); f1["layer"] = np.where(f1.group.str.startswith("Bacterial"), "Families", "Gene families")
+# band prevalence of each undetected row in the bundle that scored the example: >= 0.975 missing, else absent, as in reference
+_f1sc = pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet", columns=["band"], filters=[("analysis_id", "==", EC.CASE)])
+_bandf1 = _f1sc.band.iloc[0]
+_pvf1 = CL.prevalence(CL.bundle_s8(EC.STUDY), "taxonomy_family")
+f1["prev_band"] = [_pvf1[f"prevalence_band_{_bandf1}"].get({v: k for k, v in NAME.items()}.get(l), np.nan) if c == "absent" else np.nan
+                   for l, c in zip(f1.label, f1.call)]
+f1["call975"] = np.where(f1.call != "absent", f1.call, np.where(f1.prev_band >= CL.MISSING_PREV, "missing", "absent_ref"))
 f1.to_csv(f"{OUT}/f1_report.csv", index=False)
 ref = EC.reference(); DENS = "Oscillospiraceae"  # the case lies clearly below the range here (Lachnospiraceae sits on its edge)
 fid = {v: k for k, v in NAME.items()}[DENS]
@@ -114,6 +135,19 @@ for _st in base.index:
     if _ok.sum() >= 20 and _y[_ok].nunique() == 2:
         _rows[_st] = roc_auc_score(_y[_ok], _x[_ok])
 rows.append(("fraction outside", pd.Series(_rows)))
+# Shared sample set (2026-10-28). s15 scored GMHI, GMWI2 and Shannon on all 1,400 case/control samples, whereas the
+# deviation score and the fraction outside were evaluated on the in-stratum adults with adequate mapping; the 24 extra
+# samples are controls (14 under 18, 10 with a low mapped fraction). Every read-pipeline method except the raw-abundance
+# comparator is therefore re-scored here on the 1,373 samples carrying all five scores, from the per-sample values that
+# scripts/viz_final/prep_fig2.py wrote with s15's exact index code and the s16 LOSO predictions (fig2_samples.csv); the
+# all-sample version of this file is kept as f3_auroc_allsamples.csv. The raw-abundance row stays the rawcmp run's,
+# which never contained the 24 controls (it has no per-sample predictions to restrict further).
+_F2 = pd.read_csv(f"{P}/figures/final/data/fig2_samples.csv").query("pipeline == 'read'")
+_SIGN = {"checkGM deviation score": ("deviation score", 1), "fraction outside": ("fraction outside", 1),
+         "GMWI2 (published)": ("GMWI2", -1), "GMHI (published)": ("GMHI", -1), "Alpha diversity": ("Shannon", -1)}
+assert len(_F2) == 1373 and _F2[[c for c, _ in _SIGN.values()]].notna().all().all()
+_shared = {lab: _F2.groupby("study").apply(lambda d, c=c, s=s: roc_auc_score(d.y, s * d[c])) for lab, (c, s) in _SIGN.items()}
+rows = [(lab, _shared.get(lab, s_)) for lab, s_ in rows]
 fb = pd.concat([pd.DataFrame({"method": lab, "study": s_.index, "auroc": s_.values}) for lab, s_ in rows])
 fb["unseen"] = ~fb.study.map(base.in_gmwi2_training).astype(bool)
 # Assembly pipeline: the same labels, from the s8 L1 run. The fraction outside is scored directly, as for the read
@@ -145,7 +179,7 @@ f3 = pd.concat([fb.assign(pipeline="Read pipeline (14 studies)"),
 f3.to_csv(f"{OUT}/f3_auroc.csv", index=False)
 
 # ---- Fig 4: C. difficile cohort (assembly) and colorectal cancer cohorts (read)
-sc = pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet")
+sc = CL.drop_absent(pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet"), _S8B, "analysis_id")
 inv2 = pd.read_parquet(f"{P}/work/s0/inventory.parquet", columns=["analysis_id", "cur_Health_status_group", "is_primary_analysis"]).set_index("analysis_id")
 sc = sc[sc.analysis_id.map(inv2.is_primary_analysis).astype(bool)]; sc["group"] = sc.analysis_id.map(inv2.cur_Health_status_group).map({"Diseased": "C. difficile cases", "Healthy": "controls", "Control": "controls"})
 want = {"taxonomy_family": ["Lachnospiraceae", "Oscillospiraceae", "Bifidobacteriaceae", "Enterobacteriaceae"], "taxonomy_genus": ["Lactobacillus"]}
@@ -166,6 +200,7 @@ F[["study", "rank", "name", "shift", "sig", "n_studies", "median_shift"]].to_csv
 # ---- Fig 5: Hadza hunter-gatherers and US participants of the same study vs the industrialized baseline (out-of-sample, assembly)
 mA = pd.read_parquet(f"{P}/work/s12/A/meta.parquet").drop_duplicates("sample").set_index("sample")
 SA = pd.read_parquet(f"{P}/work/s12/A/oos_summaries.parquet"); SA = SA[SA["sample"].map(mA.role).isin(["reference_pool", "heldout_healthy"])]
+SA = CL.summaries975(SA, _ebm(f"{P}/work/s12/A/oos_scores.parquet", ["taxonomy_family", "ko_eggnog", "pfam"]), BOF_A)
 SA["group"] = np.where(SA["sample"].map(mA.study) != "PRJEB49206", "Other baseline studies",
                 np.where(SA["sample"].map(mA.country) == "Tanzania", "Hadza (Tanzania)", np.where(SA["sample"].map(mA.country) == "United States", "US participants, same study", "Nepal")))
 SA = SA[SA.group != "Nepal"]; SA["layer"] = SA.layer.map(LAYER)
@@ -174,7 +209,7 @@ SA[SA.layer.isin(["Family", "KO (eggNOG)", "Pfam"])][["sample", "group", "layer"
 # environmental genera are left out), ranked by the share of Hadza samples above minus below the healthy range
 rg = pd.read_parquet(f"{B}/features/taxonomy_genus.parquet").set_index("feature_id"); pv = rg[[c for c in rg.columns if c.startswith("prevalence_band_")]].max(axis=1)
 common = set(pv.index[pv >= 0.5].astype(str))
-X = pd.read_parquet(f"{P}/work/s12/A/oos_scores.parquet", columns=["sample", "feature_id", "call"], filters=[("layer", "==", "taxonomy_genus")])
+X = CL.drop_absent(pd.read_parquet(f"{P}/work/s12/A/oos_scores.parquet", columns=["sample", "layer", "feature_id", "band", "call"], filters=[("layer", "==", "taxonomy_genus")]), BOF_A)
 X = X[X["sample"].isin(set(SA["sample"])) & X.feature_id.astype(str).isin(common)]; X["group"] = X["sample"].map(SA.drop_duplicates("sample").set_index("sample").group)
 n_by = SA.drop_duplicates("sample").groupby("group").size()
 agg = X.assign(low=X.call == "low", high=X.call == "high", missing=X.call == "expected_but_missing").groupby(["group", "feature_id"])[["low", "high", "missing"]].sum()
@@ -189,7 +224,7 @@ print("written", sorted(os.listdir(OUT)))
 # missing, and the 4 with the largest difference in the share above it, among bacterial families (domain 2; contig-level hits to
 # eukaryotic families such as Trichuridae are assignment artifacts).
 BACT = set(pd.read_parquet(f"{P}/resources/backbone/ncbi_taxonomy.parquet", columns=["taxid", "domain_taxid"]).query("domain_taxid == 2").taxid.astype(str))
-sc = pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet", columns=["analysis_id", "layer", "feature_id", "call"], filters=[("layer", "==", "taxonomy_family")])
+sc = CL.drop_absent(pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet", columns=["analysis_id", "layer", "feature_id", "band", "call"], filters=[("layer", "==", "taxonomy_family")]), _S8B, "analysis_id")
 inv3 = pd.read_parquet(f"{P}/work/s0/inventory.parquet", columns=["analysis_id", "cur_Health_status_group", "is_primary_analysis"]).set_index("analysis_id")
 sc = sc[sc.analysis_id.map(inv3.is_primary_analysis).astype(bool) & sc.feature_id.astype(str).isin(BACT)]
 sc["group"] = sc.analysis_id.map(inv3.cur_Health_status_group).map({"Diseased": "cases", "Healthy": "controls"}); sc = sc.dropna(subset=["group"])
@@ -231,7 +266,7 @@ Ff[["study", "rank", "name", "shift", "sig", "n_studies", "median_shift"]].to_cs
 # ---- Fig 5c: the gene families that place Hadza samples outside the range (assembly pipeline, KOs carried by most healthy adults)
 rk = pd.read_parquet(f"{B}/features/ko_eggnog.parquet").set_index("feature_id")
 pvk = rk[[c for c in rk.columns if c.startswith("prevalence_band_")]].max(axis=1); commonk = set(pvk.index[pvk >= 0.9].astype(str))
-K = pd.read_parquet(f"{P}/work/s12/A/oos_scores.parquet", columns=["sample", "feature_id", "call"], filters=[("layer", "==", "ko_eggnog")])
+K = CL.drop_absent(pd.read_parquet(f"{P}/work/s12/A/oos_scores.parquet", columns=["sample", "layer", "feature_id", "band", "call"], filters=[("layer", "==", "ko_eggnog")]), BOF_A)
 K = K[K["sample"].isin(set(SA["sample"])) & K.feature_id.astype(str).isin(commonk)]
 K["group"] = K["sample"].map(SA.drop_duplicates("sample").set_index("sample").group)
 aggk = K.assign(low=K.call == "low", high=K.call == "high", missing=K.call == "expected_but_missing").groupby(["group", "feature_id"])[["low", "high", "missing"]].sum()
@@ -250,8 +285,8 @@ print("function panels written")
 
 # read the cohort's scores again rather than reuse `sc`, which is rebound further up to a reduced frame carrying
 # neither percentiles nor groups; a panel that silently depends on a name defined 100 lines away is how this broke once
-_cdi = pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet",
-                       columns=["analysis_id", "layer", "feature_id", "percentile", "call"])
+_cdi = CL.drop_absent(pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet",
+                       columns=["analysis_id", "layer", "feature_id", "band", "percentile", "call"]), _S8B, "analysis_id")
 _cdi = _cdi[_cdi.analysis_id.map(inv2.is_primary_analysis).astype(bool)].copy()
 _cdi["group"] = _cdi.analysis_id.map(inv2.cur_Health_status_group).map(
     {"Diseased": "C. difficile cases", "Healthy": "controls", "Control": "controls"})
@@ -305,6 +340,8 @@ for layer, fids, blk in (("taxonomy_family", [_byname[n] for n in _picked if n i
     for fid in dict.fromkeys(str(x) for x in fids):
         g = _cdi[(_cdi.layer == layer) & (_cdi.feature_id.astype(str) == fid)]
         nm = NAME.get(fid) or KNAME.get(fid, fid)
+        if layer == "ko_eggnog" and sum(KNAME.get(str(x)) == nm for x in _pick_ko) > 1:
+            nm = f"{nm.split(' [EC:')[0]} ({fid})"                       # two picked KOs share a KEGG name (K01880, K14164)
         for r in g.itertuples():
             _rows.append({"block": blk, "name": nm, "sample": r.analysis_id, "group": r.group,
                           "pct": r.percentile, "call": r.call,
@@ -320,13 +357,15 @@ def _shares(d):
     tot = d.n_assessed + d.n_missing
     return pd.DataFrame({"below": d.n_low_raw / tot, "above": d.n_high_raw / tot, "absent": d.n_missing / tot,
                          "within": (d.n_assessed - d.n_low_raw - d.n_high_raw) / tot, "n_features": tot})
-_bs = pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}_summaries.parquet")
+_bs = CL.summaries975(pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}_summaries.parquet"),
+                      _ebm(f"{P}/work/s8/scores/{EC.STUDY}.parquet", ["taxonomy_family", "ko_eggnog"], "analysis_id"), _S8B, "analysis_id")
 _bs = _bs[_bs.analysis_id.map(inv2.is_primary_analysis).astype(bool)].copy()
 _bs["group"] = _bs.analysis_id.map(inv2.cur_Health_status_group).map(
     {"Diseased": "C. difficile patients", "Healthy": "controls", "Control": "controls"})
 _bs = _bs[_bs.group.notna()]
 _rs = set(SA.loc[SA.group == "Other baseline studies", "sample"])
-_ref = pd.read_parquet(f"{P}/work/s12/A/oos_summaries.parquet")
+_ref = CL.summaries975(pd.read_parquet(f"{P}/work/s12/A/oos_summaries.parquet"),
+                       _ebm(f"{P}/work/s12/A/oos_scores.parquet", ["taxonomy_family", "ko_eggnog"]), BOF_A)
 _ref = _ref[_ref["sample"].isin(_rs) & (_ref["sample"].map(mA.study) != EC.STUDY)].copy()
 _ref["group"] = "reference adults"
 _bk = []
@@ -352,8 +391,8 @@ _pick = {"taxonomy_genus": (list(hz.sort_values("score").tail(4).index) + list(h
 _hz = []
 for layer, (_ids, blk) in _pick.items():
     _ids = [str(x) for x in _ids]
-    Z = pd.read_parquet(f"{P}/work/s12/A/oos_scores.parquet", columns=["sample", "feature_id", "percentile", "call"],
-                        filters=[("layer", "==", layer)])
+    Z = CL.drop_absent(pd.read_parquet(f"{P}/work/s12/A/oos_scores.parquet", columns=["sample", "layer", "feature_id", "band", "percentile", "call"],
+                        filters=[("layer", "==", layer)]), BOF_A)
     Z = Z[Z["sample"].isin(set(SA["sample"])) & Z.feature_id.astype(str).isin(set(_ids))].copy()
     Z["group"] = Z["sample"].map(_sg)
     Z["name"] = Z.feature_id.astype(str).map(lambda f_: NAME.get(f_) or KNAME.get(f_, f_))
@@ -397,8 +436,9 @@ _mB["group"] = np.where(_mB.is_healthy, "controls", "CRC patients")
 _fx = _A.drop_duplicates(["layer", "feature_id"])[["block", "name", "layer", "feature_id"]]
 import pyarrow.dataset as _ds
 _tab = _ds.dataset(f"{P}/work/s12/B/oos_scores.parquet").to_table(
-    columns=["sample", "layer", "feature_id", "percentile", "call"],
+    columns=["sample", "layer", "feature_id", "band", "percentile", "call"],
     filter=_ds.field("sample").isin(list(_mB["sample"])) & _ds.field("feature_id").isin(list(_fx.feature_id.astype(str)))).to_pandas()
+_tab = CL.drop_absent(_tab, BOF_B)
 _tab["feature_id"] = _tab.feature_id.astype(str)
 _tab = _tab.merge(_fx.assign(feature_id=_fx.feature_id.astype(str)), on=["layer", "feature_id"])
 _tab = _tab.merge(_mB[["sample", "study", "group"]], on="sample")
@@ -406,7 +446,8 @@ _tab.rename(columns={"percentile": "pct"})[["block", "name", "sample", "study", 
     .to_csv(f"{OUT}/f3_range_crc_samples.csv", index=False)
 _mB[["sample", "study", "group"]].to_csv(f"{OUT}/f3_crc_samples_meta.csv", index=False)
 # and the all-feature breakdown for the same cohorts, against reference adults scored leave-one-study-out
-_sB = pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet")
+_sB = CL.summaries975(pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet"),
+                      _ebm(f"{P}/work/s12/B/oos_scores.parquet", ["taxonomy_family", "pathway_humann"]), BOF_B)
 _mall = pd.read_parquet(f"{P}/work/s12/B/meta.parquet").set_index("sample")
 _bk2 = []
 for layer, blk in (("taxonomy_family", "bacterial families"), ("pathway_humann", "pathways")):

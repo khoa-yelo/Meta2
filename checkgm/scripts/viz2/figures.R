@@ -118,7 +118,7 @@ fig1 <- function() {
     # is also what the flow was missing, the deviation score having appeared nowhere in it.
     box(5.12, 7.13, 0.56, 0.95, "a report for every feature",
         "percentile, and a call of within,\nbelow or above the range (c)", NEUT_BG, INK2) +
-    box(5.12, 7.13, 0.08, 0.47, "a deviation score",
+    box(5.12, 7.13, 0.08, 0.47, "a wellness index, checkGM-WI",
         "one number per sample,\nweighted over its percentiles", NEUT_BG, ACC)
 
   # b: how one feature is placed
@@ -153,7 +153,10 @@ fig1 <- function() {
   XL <- c(-14, 8.5); cl <- function(v) pmin(pmax(v, XL[1]), XL[2])
   r <- read_csv(file.path(D, "f1_report.csv")) %>% mutate(call = ifelse(is.na(x), "absent", call))
   r$label <- sub("^lysine racemase.*", "lysine racemase (K20707)", r$label); r$label <- sub("^ECF sigma.*", "ECF sigma factor (K03088)", r$label)
-  r <- r %>% mutate(txt = ifelse(call == "absent", "absent; carried by most reference adults", paste0(fold_lab(x), " · ", pct_lab(pct))),
+  # missing at >= 97.5 % (call975): an undetected family carried by fewer is absent, as in reference; its range is faded
+  r <- r %>% mutate(fa = ifelse(call975 == "absent_ref", 0.35, 1),
+                    txt = ifelse(call == "absent", ifelse(call975 == "missing", "missing",
+                                 sprintf("absent (carried by %.0f%%)", 100 * prev_band)), paste0(fold_lab(x), " · ", pct_lab(pct))),
                     layer = factor(ifelse(layer == "Families", "bacterial families", "gene families"), c("bacterial families", "gene families")),
                     across(c(lo99, lo, q1, q3, hi, hi99), cl))
   fam <- r$layer == "bacterial families" & r$call != "absent"; gen <- grepl("^gene", r$layer)
@@ -162,12 +165,13 @@ fig1 <- function() {
   c_ <- ggplot(r, aes(y = label)) +
     geom_rect(data = filter(r, grepl("^gene", layer)) %>% distinct(layer), inherit.aes = FALSE,
               aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf), fill = "#F6F6F6") +
-    geom_segment(aes(x = lo99, xend = hi99, yend = label), colour = AXIS, linewidth = 0.3) +
-    geom_tile(aes(x = (lo + hi) / 2, width = hi - lo), height = 0.62, fill = BAND) +
-    geom_tile(aes(x = (q1 + q3) / 2, width = q3 - q1), height = 0.62, fill = IQR) +
-    geom_tile(aes(x = 0), width = 0.14, height = 0.78, fill = MED) +
+    geom_segment(aes(x = lo99, xend = hi99, yend = label, alpha = fa), colour = AXIS, linewidth = 0.3) +
+    geom_tile(aes(x = (lo + hi) / 2, width = hi - lo, alpha = fa), height = 0.62, fill = BAND) +
+    geom_tile(aes(x = (q1 + q3) / 2, width = q3 - q1, alpha = fa), height = 0.62, fill = IQR) +
+    geom_tile(aes(x = 0, alpha = fa), width = 0.14, height = 0.78, fill = MED) + scale_alpha_identity() +
     geom_point(data = filter(r, call != "absent"), aes(x = x, fill = call), shape = 21, colour = "white", size = 2.1, stroke = 0.3) +
-    geom_point(data = filter(r, call == "absent"), aes(x = XL[1] + 0.35), shape = 21, colour = LOW_L, fill = "white", size = 1.9, stroke = 0.8) +
+    geom_point(data = filter(r, call975 == "missing"), aes(x = XL[1] + 0.35), shape = 21, colour = LOW_L, fill = "white", size = 1.9, stroke = 0.8) +
+    geom_point(data = filter(r, call975 == "absent_ref"), aes(x = XL[1] + 0.35), shape = 22, colour = AXIS, fill = "#F5F5F5", size = 1.7, stroke = 0.5) +
     geom_text(aes(x = XL[2] + 0.4, label = txt), hjust = 0, size = pt(6.2), family = FONT, colour = INK2) +
     # one-line headers above each block, as in Fig. 4a: the rotated two-line "gene families" strip was taller than its
     # two-row facet and spilled out of it at both ends
@@ -291,7 +295,7 @@ fig2 <- function() {
 fig3 <- function() {
   au <- read_csv(file.path(D, "f3_auroc.csv"))
   # one fixed row order in every panel, so that the same metric sits on the same line in both pipelines
-  M <- c("checkGM deviation score" = "deviation score", "fraction outside" = "fraction outside",
+  M <- c("checkGM deviation score" = "checkGM-WI", "fraction outside" = "checkGM-FO",
          "raw abundances, same model" = "same model, raw abundances",
          "GMWI2 (published)" = "GMWI2", "GMHI (published)" = "GMHI", "Alpha diversity" = "alpha diversity")
   stopifnot(all(au$method %in% names(M)))   # a rename upstream must not silently drop a row or its colour
@@ -302,7 +306,7 @@ fig3 <- function() {
           "Assembly pipeline (11 studies)" = "assembly pipeline, 11 studies")
   stopifnot(all(au$pipeline %in% names(lv)))
   au$pipeline <- factor(lv[au$pipeline], lv)
-  GRP <- c("deviation score" = "score", "fraction outside" = "frac", "same model, raw abundances" = "control",
+  GRP <- c("checkGM-WI" = "score", "checkGM-FO" = "frac", "same model, raw abundances" = "control",
            "GMWI2" = "published", "GMHI" = "published", "alpha diversity" = "control")
   s <- au %>% group_by(pipeline, method) %>% summarise(m = mean(auroc), .groups = "drop") %>%
     mutate(grp = GRP[method])
@@ -337,7 +341,7 @@ fig3 <- function() {
       scale_fill_manual(values = c(score = ACC, frac = "#AE9BD3", published = GREY_D, control = GREY_L), name = NULL,
                         breaks = c("score", "frac", "published", "control"), drop = FALSE,
                         limits = c("score", "frac", "published", "control"),
-                        labels = c(score = "checkGM deviation score (supervised)", frac = "checkGM fraction outside (no labels)",
+                        labels = c(score = "checkGM-WI, wellness index (supervised)", frac = "checkGM-FO, fraction outside (no labels)",
                                    published = "published index", control = "comparison")) +
       scale_x_continuous(breaks = c(0.25, 0.5, 0.75, 1.0), labels = c("0.25", "0.5", "0.75", "1"), expand = c(0, 0)) +
       coord_cartesian(xlim = c(0.15, 1.01), clip = "off") +
@@ -381,7 +385,7 @@ ref_band <- function(ymax, label = TRUE) {
 }
 CALL_F <- c(low = LOW, high = HIGH, within = WITHIN, expected_but_missing = LOW_L)
 CALL_L <- c(low = "below the range", high = "above the range", within = "within",
-            expected_but_missing = "expected but absent")
+            expected_but_missing = "missing")
 # One key strip, centred under a panel, in place of a ggplot legend plus a subtitle that explained the remaining marks in
 # words: every mark a panel uses is keyed once, in one row, at the size it is drawn. Widths are grid units evaluated at
 # draw time, so the spacing follows the real string widths on whatever device renders it.
@@ -389,7 +393,7 @@ KEY <- list(
   low     = list(type = "pt", pch = 21, fill = LOW, col = "white", sz = 1.5, lwd = 0.2, label = "below the range"),
   high    = list(type = "pt", pch = 21, fill = HIGH, col = "white", sz = 1.5, lwd = 0.2, label = "above the range"),
   within  = list(type = "pt", pch = 16, fill = WITHIN, col = WITHIN, sz = 0.7, lwd = 0, label = "within"),
-  absent  = list(type = "pt", pch = 21, fill = "white", col = LOW_L, sz = 1.5, lwd = 0.7, label = "expected but absent"),
+  absent  = list(type = "pt", pch = 21, fill = "white", col = LOW_L, sz = 1.5, lwd = 0.7, label = "missing"),
   ctrl    = list(type = "pt", pch = 23, fill = "white", col = INK, sz = 1.6, lwd = 0.4, label = "controls' median"))
 key_strip <- function(items, fs = 6.2, gap = 10) {
   sym <- unit(8, "pt")
@@ -548,7 +552,7 @@ fig5 <- function() {
     # the window reaches the largest sample (61.2 %): a narrower one let the boxplot's own outliers escape into the right
     # margin, where they had no axis under them and read as stray ink
     coord_cartesian(xlim = c(0, 63), clip = "off") +
-    labs(x = "fraction outside, per sample", y = NULL, title = "fraction outside the reference range",
+    labs(x = "checkGM-FO, per sample", y = NULL, title = "fraction outside the reference range (checkGM-FO)",
          subtitle = "dashed, the 5% expected by construction;\nlabel, the group's median") +
     theme(panel.grid.major.y = element_blank(), axis.text.y = element_text(colour = INK, size = 6.4, lineheight = 0.95),
           panel.spacing.x = unit(8, "pt"),
@@ -592,10 +596,10 @@ fig5 <- function() {
                  ptsz = 1.1, wsz = 0.4, walpha = 0.35)
   b3 <- f3_bars(H5$sh, H5$lab, "genera", "Hadza", c(sprintf("Hadza (%d)", H5$n_h), sprintf("US participants (%d)", H5$n_c)), NULL)
   b4 <- f3_bars(H5$sh, H5$lab, "gene families", "Hadza", NULL, "share of samples in each call")
-  keyh <- key_strip(list(KEY$low, KEY$within, KEY$high, modifyList(KEY$absent, list(label = "expected but absent")),
+  keyh <- key_strip(list(KEY$low, KEY$within, KEY$high, modifyList(KEY$absent, list(label = "missing")),
                          modifyList(KEY$ctrl, list(label = "US participants' median")),
                          modifyList(KEY$ctrl, list(fill = INK, col = "white", label = "Hadza median")),
-                         list(type = "pt", pch = 15, fill = "#F5F5F5", col = "#DDDDDD", sz = 1.5, lwd = 0, label = "bar: not detected")))
+                         list(type = "pt", pch = 15, fill = "#F5F5F5", col = "#DDDDDD", sz = 1.5, lwd = 0, label = "bar: absent (not detected)")))
   b <- wrap_elements(full = (b1 | b3) / (b2 | b4) + plot_layout(widths = c(1.65, 1.35), heights = c(7, 5))) / keyh +
     plot_layout(heights = unit(c(1, 9), c("null", "pt")))
   # (c) the same question asked of every population the baseline is built from, not just the one that fails loudest
@@ -619,7 +623,7 @@ fig5 <- function() {
     geom_point(aes(x = pct, shape = layer, colour = ifelse(rep, INK, MUTED), size = rep), stroke = 0.45, fill = "white") +
     scale_colour_identity() + scale_size_manual(values = c(`TRUE` = 1.5, `FALSE` = 1.05), guide = "none") +
     scale_shape_manual(values = c(family = 16, genus = 1, species = 4), name = NULL) +
-    scale_x_continuous("fraction outside, per sample", labels = function(x) paste0(x, "%"),
+    scale_x_continuous("checkGM-FO, per sample", labels = function(x) paste0(x, "%"),
                        breaks = c(0, 5, 10), limits = c(0, 11.2), expand = expansion(0)) +
     labs(y = NULL, title = "each country in the reference",
          subtitle = "grey bar, the spread of a country's studies (families);\nblack, elevated at every rank") +
@@ -669,8 +673,8 @@ f4_inputs <- function() {
        ital2 = unique(as.character(cr$name[cr$block == "taxa"])))
 }
 C4 <- c(absent = LOW_L, below = LOW, within = "#D9D9D9", above = HIGH, undetected = "#F5F5F5")
-C4L <- c(absent = "expected but absent", below = "below the range", within = "within", above = "above the range",
-         undetected = "not detected, not expected")
+C4L <- c(absent = "missing", below = "below the range", within = "within", above = "above the range",
+         undetected = "absent (not detected)")
 
 # Every assessed feature of every sample, so that the rows drawn are read against the whole: the mean share of a
 # sample's features in each call, for the patients, their controls, and reference adults scored out of sample, whose
@@ -759,7 +763,7 @@ fig4v1 <- function() {
   fam <- strip("bacterial families", expression(bold("56 "*bolditalic("C. difficile")*" patients: bacterial families")), NULL)
   gen <- strip("gene families", "gene families", "percentile of the reference population (tails widened)")
   bf <- bars("bacterial families", NULL, head = TRUE); bg <- bars("gene families", "share of samples in each call")
-  key1 <- key_strip(list(KEY$low, KEY$within, KEY$high, modifyList(KEY$absent, list(label = "expected but absent")),
+  key1 <- key_strip(list(KEY$low, KEY$within, KEY$high, modifyList(KEY$absent, list(label = "missing")),
                          modifyList(KEY$ctrl, list(label = "controls' median"))))
   # colorectal: one slope panel per feature, controls to cases, one line per cohort
   cl <- I$cr %>% select(block, name, study, controls = median_pct_control, cases = median_pct_case, d) %>%
@@ -960,7 +964,7 @@ hadza_inputs <- function(keep = NULL) {
   hz <- read_csv(file.path(D, "f4_range_hadza.csv"), show_col_types = FALSE) %>%
     filter(group %in% c("Hadza (Tanzania)", "US participants, same study")) %>%
     mutate(block = factor(ifelse(block == "Common gut genera", "genera", tolower(block)), c("genera", "gene families")),
-           name = sub(" \\[EC:[^]]*\\]$", "", name),
+           name = sub(" \\(ex [^)]*\\)$", "", sub(" \\[EC:[^]]*\\]$", "", name)),   # "Neobittarella (ex Bilen et al. 2018)"
            group = ifelse(group == "Hadza (Tanzania)", "Hadza", "controls"))
   stopifnot(all(hz$call %in% c(names(CALL_F), "not_assessable")))
   if (!is.null(keep)) { stopifnot(all(keep %in% hz$name)); hz <- filter(hz, name %in% keep) }
@@ -1017,20 +1021,20 @@ f3_breakdown <- function(bk) {
 # fraction outside only, as the expectation, and are drawn as a box without points (thousands of samples).
 ACC_L <- "#AE9BD3"; FO_CAP <- 0.4
 f3_metrics_panel <- function() {
-  m <- read_csv(file.path(D, "f3_metrics.csv"), show_col_types = FALSE)
+  m <- read_csv(file.path(D, "f3_metrics.csv"), show_col_types = FALSE) %>% mutate(value = ifelse(metric == "deviation score", -value, value))
   au <- read_csv(file.path(D, "f3_metrics_auroc.csv"), show_col_types = FALSE)
   lv_p <- c("C. difficile|deviation score", "C. difficile|fraction outside", "colorectal|deviation score", "colorectal|fraction outside")
-  strip_of <- c("C. difficile|deviation score" = "bolditalic('C. difficile')*bold(': deviation score')",
-                "C. difficile|fraction outside" = "bolditalic('C. difficile')*bold(': fraction outside, genus')",
-                "colorectal|deviation score" = "bold('colorectal: deviation score')",
-                "colorectal|fraction outside" = "bold('colorectal: fraction outside, species')")
+  strip_of <- c("C. difficile|deviation score" = "bolditalic('C. difficile')*bold(': checkGM-WI')",
+                "C. difficile|fraction outside" = "bolditalic('C. difficile')*bold(': checkGM-FO, genus')",
+                "colorectal|deviation score" = "bold('colorectal: checkGM-WI')",
+                "colorectal|fraction outside" = "bold('colorectal: checkGM-FO, species')")
   one <- function(key) {
     d <- m %>% filter(paste(dis, metric, sep = "|") == key) %>%
       mutate(grp = factor(group, intersect(c("patients", "controls", "reference adults"), unique(group))))
     fo <- d$metric[1] == "fraction outside"; col <- if (fo) ACC_L else ACC
     if (fo) d <- mutate(d, y = 100 * pmin(value, FO_CAP)) else d <- mutate(d, y = value)
     a <- filter(au, paste(dis, metric, sep = "|") == key)
-    al <- if (a$n_studies > 1) sprintf("AUROC %.2f (mean, %d cohorts)", a$auroc, a$n_studies) else sprintf("AUROC %.2f (one study)", a$auroc)
+    al <- if (a$n_studies > 1) sprintf("AUROC %.2f (%d-cohort mean)", a$auroc, a$n_studies) else sprintf("AUROC %.2f (one study)", a$auroc)
     nl <- d %>% count(grp) %>% mutate(lab = sprintf("%s\n%s", grp, comma(n)))
     g <- ggplot(d, aes(grp, y))
     # the 5 % a reference adult is expected to carry outside the 2.5-97.5 range, by construction
@@ -1042,7 +1046,7 @@ f3_metrics_panel <- function() {
                    alpha = 0.6, staplewidth = 0) +
       scale_x_discrete(NULL, labels = setNames(nl$lab, nl$grp)) +
       labs(title = parse(text = strip_of[[key]])[[1]], subtitle = al,
-           y = if (fo) "% of features outside" else "score (case-like up)") +
+           y = if (fo) "% of features\noutside" else "checkGM-WI\n(healthier up)") +
       theme(panel.grid.major.x = element_blank(), axis.text.x = element_text(size = 6, colour = INK, lineheight = 0.9),
             axis.title.y = element_text(size = 6, colour = INK2, angle = 90, margin = margin(r = 2)),
             plot.margin = margin(8, 6, 2, 2),
@@ -1058,13 +1062,16 @@ f3_metrics_panel <- function() {
 fig4 <- function() {
   I <- f4_inputs()
   # ---- (a) C. difficile
-  cdl <- I$lab %>% left_join(filter(I$sh, group == "controls") %>% select(block, name, f = c4, cs = share), by = c("block", "name"),
-                             relationship = "many-to-many") %>%
-    mutate(want = ifelse(side == "gained", "above", ifelse(gone > below, "absent", "below"))) %>% filter(f == want | is.na(f)) %>%
-    group_by(block, name) %>% slice(1) %>% ungroup()
-  cdl <- I$lab %>% left_join(select(cdl, block, name, cs), by = c("block", "name")) %>%
-    mutate(want = ifelse(side == "gained", "above", ifelse(gone > below, "absent", "below")),
-           pv = ifelse(want == "above", gain, ifelse(want == "absent", gone, below)), cs = coalesce(cs, 0),
+  # label: for a lost row the largest of below, missing (>= 97.5 % rule) and absent (not detected) in patients; else above
+  shw <- I$sh %>% select(block, name, group, c4, share) %>% pivot_wider(names_from = c4, values_from = share, values_fill = 0)
+  for (k in c("below", "absent", "above", "undetected")) if (!k %in% names(shw)) shw[[k]] <- 0
+  cdl <- I$lab %>% left_join(filter(shw, group == "C. difficile cases") %>% select(block, name, p_b = below, p_m = absent, p_u = undetected),
+                             by = c("block", "name")) %>%
+    left_join(filter(shw, group == "controls") %>% select(block, name, c_b = below, c_m = absent, c_u = undetected, c_a = above),
+              by = c("block", "name")) %>%
+    mutate(want = ifelse(side == "gained", "above", ifelse(p_u > pmax(p_b, p_m), "absent", ifelse(p_m > p_b, "missing", "below"))),
+           pv = case_when(want == "above" ~ gain, want == "missing" ~ p_m, want == "absent" ~ p_u, TRUE ~ p_b),
+           cs = coalesce(case_when(want == "above" ~ c_a, want == "missing" ~ c_m, want == "absent" ~ c_u, TRUE ~ c_b), 0),
            lab = sprintf("%.0f%% vs %.0f%% %s", 100 * pv, 100 * cs, want))
   shc <- I$sh %>% mutate(group = ifelse(group == "C. difficile cases", "patients", group))
   cdd <- I$cd %>% mutate(group = ifelse(group == "C. difficile cases", "patients", group))
@@ -1095,10 +1102,10 @@ fig4 <- function() {
                  ptsz = 0.9, wsz = 0.3, walpha = 0.25)
   b3 <- f3_bars(shr, crl, "taxa", "patients", c(sprintf("patients (%s)", n_p), sprintf("controls (%s)", n_c)), NULL)
   b4 <- f3_bars(shr, crl, "pathways", "patients", NULL, "share of samples in each call")
-  key1 <- key_strip(list(KEY$low, KEY$within, KEY$high, modifyList(KEY$absent, list(label = "expected but absent")),
+  key1 <- key_strip(list(KEY$low, KEY$within, KEY$high, modifyList(KEY$absent, list(label = "missing")),
                          modifyList(KEY$ctrl, list(label = "controls' median")),
                          modifyList(KEY$ctrl, list(fill = INK, col = "white", label = "patients' median")),
-                         list(type = "pt", pch = 15, fill = "#F5F5F5", col = "#DDDDDD", sz = 1.5, lwd = 0, label = "bar: not detected")))
+                         list(type = "pt", pch = 15, fill = "#F5F5F5", col = "#DDDDDD", sz = 1.5, lwd = 0, label = "bar: absent (not detected)")))
   # ---- (c) every feature
   b_cd <- read_csv(file.path(D, "f3_breakdown_cdi.csv"), show_col_types = FALSE) %>%
     mutate(dis = "C. difficile", col = ifelse(block == "bacterial families", "bacterial families", "gene families / pathways"),
@@ -1161,14 +1168,14 @@ fig6_arrows <- function() {
 # reads off the slope. Each line takes its own study's direction, which is what lets a study running against the
 # majority show as the one line sloping the other way.
 fig6 <- function() {
-  keep <- c("Bifidobacterium", "Bifidobacterium adolescentis", "Dialister", "Allocoprococcus", "Clostridiaceae", "Slackia")
+  keep <- c("Bifidobacterium", "Bifidobacterium adolescentis", "Dialister", "Clostridium", "Clostridiaceae", "Akkermansia")
   ag <- read_csv(file.path(D, "f6_age.csv"), show_col_types = FALSE) %>% filter(name %in% keep) %>%
     mutate(short = sub("^Bifidobacterium ", "B. ", name),
            # every taxon is set in italics, families included, as in Figs. 1, 3 and 4
            strip = sprintf('%s~~"%s%.0f in %d"', sprintf('italic("%s")', short),
                            ifelse(median_shift < 0, MINUS, "+"), abs(median_shift), studies))
   strips <- ag %>% distinct(name, strip) %>% mutate(name = factor(name, keep)) %>% arrange(name) %>% pull(strip)
-  ag <- mutate(ag, strip = factor(strip, strips), col = ifelse(shift < 0, LOW, HIGH))
+  ag <- mutate(ag, strip = factor(strip, strips), col = ifelse(shift < 0, LOW, ifelse(shift > 0, HIGH, MUTED)))
   long <- ag %>% select(strip, study, col, `18-39` = med_young, `65+` = med_old) %>%
     pivot_longer(c(`18-39`, `65+`), names_to = "arm", values_to = "pct") %>% mutate(x = ifelse(arm == "18-39", 1, 2))
   g <- ggplot(long, aes(x, pct, group = study)) +
@@ -1188,11 +1195,11 @@ fig6 <- function() {
   # (b) the two per-sample summaries, contrasted the same way: one line per study joining the medians of its two arms.
   # Violet = checkGM output (dark deviation score, light fraction outside); the AUROC is 65+ against 18-39 within study.
   sm <- read_csv(file.path(D, "f6_metrics.csv"), show_col_types = FALSE) %>%
-    mutate(x = ifelse(arm == "young", 1, 2), y = ifelse(metric == "fraction outside", 100 * median, median))
+    mutate(x = ifelse(arm == "young", 1, 2), y = ifelse(metric == "fraction outside", 100 * median, -median))
   au <- sm %>% distinct(metric, study, auroc_old) %>% group_by(metric) %>%
     summarise(lo = min(auroc_old), hi = max(auroc_old), md = median(auroc_old), up = sum(auroc_old > 0.5), k = dplyr::n(), .groups = "drop")
-  st <- setNames(sprintf("%s\nAUROC %.2f (%.2f–%.2f)", c("deviation score",
-                                                          "fraction outside, species (%)")[match(au$metric, c("deviation score", "fraction outside"))],
+  st <- setNames(sprintf("%s\nAUROC %.2f (%.2f–%.2f)", c("checkGM-WI",
+                                                          "checkGM-FO, species (%)")[match(au$metric, c("deviation score", "fraction outside"))],
                          au$md, au$lo, au$hi), au$metric)
   sm <- mutate(sm, strip = factor(st[metric], st[c("deviation score", "fraction outside")]),
                col = ifelse(metric == "deviation score", ACC, ACC_L))
@@ -1347,7 +1354,7 @@ fig1_bicob <- function() {
     box(2.05, 3.30, 0.04, 0.50, "reference baseline", "6,494 adults, 19 studies;\nsummary statistics only", NEUT_BG, PB, ts = F7, ss = F6) +
     seg(3.32, 0.77, 3.39, 0.77) + seg(3.32, 0.27, 3.39, 0.27) + seg(3.39, 0.27, 3.39, 0.77) + arr(3.39, 0.52, 3.47, 0.52) +
     box(3.48, 4.79, 0.54, 1.00, "a report per feature", "percentile and a call: within,\nbelow or above the range (c)", NEUT_BG, INK2, ts = F7, ss = F6) +
-    box(3.48, 4.79, 0.04, 0.50, "a deviation score", "one number per sample,\nweighted over its percentiles", NEUT_BG, ACC, ts = F7, ss = F6)
+    box(3.48, 4.79, 0.04, 0.50, "checkGM-WI", "wellness index per sample,\nweighted over its percentiles", NEUT_BG, ACC, ts = F7, ss = F6)
 
   m <- jnum(file.path(D, "f1_density_meta.json")); dz <- read_csv(file.path(D, "f1_density.csv"))
   dd <- density(dz$x, adjust = 1.1, n = 1024); dd <- data.frame(x = dd$x, y = dd$y / max(dd$y)); dd <- dd[dd$x > -10.5 & dd$x < 5.5, ]
@@ -1374,20 +1381,22 @@ fig1_bicob <- function() {
   r$label <- sub("^lysine racemase.*", "lysine racemase", r$label); r$label <- sub("^ECF sigma.*", "ECF sigma factor", r$label)
   pshort <- function(p) ifelse(p <= 1, "<1st", ifelse(p >= 99, ">99th", ordinal(round(p))))
   # only the percentile is printed: the fold change is read on the axis
-  r <- r %>% mutate(txt = ifelse(call == "absent", "missing", pshort(pct)),
-                    layer = factor(ifelse(layer == "Families", "taxonomy (family)", "gene families"), c("taxonomy (family)", "gene families")),
+  r <- r %>% mutate(fa = ifelse(call975 == "absent_ref", 0.35, 1),     # missing at >= 97.5 %; else absent, range faded
+                    txt = ifelse(call == "absent", ifelse(call975 == "missing", "missing", "absent"), pshort(pct)),
+                    layer = factor(ifelse(layer == "Families", "taxonomy (family)", "gene families (KOs)"), c("taxonomy (family)", "gene families (KOs)")),
                     across(c(lo99, lo, q1, q3, hi, hi99), cl))
   fam <- r$layer == "taxonomy (family)" & r$call != "absent"; gen <- grepl("^gene", r$layer)
   ordr <- c(r$label[fam][order(r$x[fam])], r$label[r$call == "absent"], r$label[gen][order(r$x[gen])])
   r$label <- factor(r$label, rev(ordr))
   c_ <- ggplot(r, aes(y = label)) +
-    geom_segment(aes(x = lo99, xend = hi99, yend = label), colour = AXIS, linewidth = 0.3) +
-    geom_tile(aes(x = (lo + hi) / 2, width = hi - lo), height = 0.62, fill = BAND) +
-    geom_tile(aes(x = (q1 + q3) / 2, width = q3 - q1), height = 0.62, fill = IQR_B) +
-    geom_tile(aes(x = 0), width = 0.16, height = 0.78, fill = MED) +
+    geom_segment(aes(x = lo99, xend = hi99, yend = label, alpha = fa), colour = AXIS, linewidth = 0.3) +
+    geom_tile(aes(x = (lo + hi) / 2, width = hi - lo, alpha = fa), height = 0.62, fill = BAND) +
+    geom_tile(aes(x = (q1 + q3) / 2, width = q3 - q1, alpha = fa), height = 0.62, fill = IQR_B) +
+    geom_tile(aes(x = 0, alpha = fa), width = 0.16, height = 0.78, fill = MED) + scale_alpha_identity() +
     geom_point(data = filter(r, call == "within"), aes(x = x), shape = 21, fill = WITHIN, colour = "white", size = 2.0, stroke = 0.3) +
     geom_point(data = filter(r, call %in% c("low", "high")), aes(x = x, fill = call, shape = call), colour = "white", size = 2.1, stroke = 0.3) +
-    geom_point(data = filter(r, call == "absent"), aes(x = XL[1] + 1.0), shape = 21, colour = ABS_B, fill = "white", size = 1.8, stroke = 0.8) +
+    geom_point(data = filter(r, call975 == "missing"), aes(x = XL[1] + 1.0), shape = 21, colour = ABS_B, fill = "white", size = 1.8, stroke = 0.8) +
+    geom_point(data = filter(r, call975 == "absent_ref"), aes(x = XL[1] + 1.0), shape = 22, colour = AXIS, fill = ND_B, size = 1.6, stroke = 0.5) +
     geom_text(aes(x = XL[2] + 0.9, label = txt), hjust = 0, size = pt(F6), family = FONT, colour = INK2) +
     geom_text(data = data.frame(layer = factor("taxonomy (family)", levels(r$layer))), inherit.aes = FALSE,
               aes(x = XL[2] + 0.9, y = Inf), label = "percentile", hjust = 0, vjust = -0.6, size = pt(F6), fontface = "bold",
@@ -1411,7 +1420,7 @@ fig1_bicob <- function() {
 # (highest on top), on one shared AUROC axis; GMWI2 and GMHI need MetaPhlAn species and are left out of the assembly panel
 fig3_bicob <- function() {
   au <- read_csv(file.path(D, "f3_auroc.csv"))
-  M <- c("checkGM deviation score" = "deviation score", "fraction outside" = "fraction outside",
+  M <- c("checkGM deviation score" = "checkGM-WI", "fraction outside" = "checkGM-FO",
          "raw abundances, same model" = "same model, raw abundances",
          "GMWI2 (published)" = "GMWI2", "GMHI (published)" = "GMHI", "Alpha diversity" = "Shannon diversity")
   stopifnot(all(au$method %in% names(M))); au$method <- M[au$method]
@@ -1419,7 +1428,7 @@ fig3_bicob <- function() {
           "Read pipeline, 4 studies GMWI2 never saw" = "read pipeline, the 4 studies GMWI2 never saw",
           "Assembly pipeline (11 studies)" = "assembly pipeline, 11 studies")
   stopifnot(all(au$pipeline %in% names(lv))); au$pipeline <- factor(lv[au$pipeline], lv)
-  GRP <- c("deviation score" = "score", "fraction outside" = "frac", "same model, raw abundances" = "control",
+  GRP <- c("checkGM-WI" = "score", "checkGM-FO" = "frac", "same model, raw abundances" = "control",
            "GMWI2" = "published", "GMHI" = "published", "Shannon diversity" = "control")
   s <- au %>% group_by(pipeline, method) %>% summarise(m = mean(auroc), .groups = "drop") %>% mutate(grp = GRP[method])
   stopifnot(nrow(filter(s, pipeline == lv[3], grp == "published")) == 0)
@@ -1463,14 +1472,14 @@ fig3_bicob <- function() {
 # samples are that script's (sel_meta.csv); group B (cases, Hadza) is drawn as `pat`, group A as "controls". Shares per
 # call are f3_rows()'s (denominator every sample of the group, a "not detected" remainder). Rows follow the file's
 # `order` (1 = top): the rows lower in group B first, then the higher ones, strongest first within each.
-sel_rows <- function(panel, pat, SHORT = c()) {
-  ft <- read_csv(file.path(D, "sel_features.csv"), show_col_types = FALSE) %>% filter(.data$panel == !!panel)
+sel_rows <- function(panel, pat, SHORT = c(), pre = "sel") {   # pre: "selB"/"selD" for the Fig. 3 preview variants
+  ft <- read_csv(file.path(D, sprintf("%s_features.csv", pre)), show_col_types = FALSE) %>% filter(.data$panel == !!panel)
   me <- read_csv(file.path(D, "sel_meta.csv"), show_col_types = FALSE) %>% filter(.data$panel == !!panel)
   nm <- function(x) { x <- sub(" \\[EC:[^]]*\\]$", "", x); ifelse(x %in% names(SHORT), SHORT[x], x) }
   ft <- mutate(ft, name = nm(name))
   stopifnot(!anyDuplicated(ft$name))
   lv <- ft %>% arrange(block, desc(order)) %>% pull(name)
-  d <- read_csv(file.path(D, sprintf("sel_%s_samples.csv", panel)), show_col_types = FALSE) %>%
+  d <- read_csv(file.path(D, sprintf("%s_%s_samples.csv", pre, panel)), show_col_types = FALSE) %>%
     select(-group) %>% left_join(select(me, sample, grp), by = "sample") %>%
     mutate(group = ifelse(grp == "B", pat, "controls"), name = factor(nm(name), lv))
   stopifnot(!anyNA(d$grp), !anyNA(d$name))
@@ -1485,18 +1494,38 @@ sel_rows <- function(panel, pat, SHORT = c()) {
 # at its median carry the median's direction (navy and down below 0.5, dark red and up above), as the calls do.
 # above = TRUE sets each category's name over its box instead of in a label column, so that a half-width panel keeps
 # a long axis; the light 25 % rules then run only through the box band, not through the names.
+# tax = TRUE draws the genera of the comparison by NCBI phylum instead (sel_tax_groups.csv / sel_tax_group_members.csv,
+# the same competitive test), phylum names in italics; a comparison with fewer than k phyla leaves the bottom rows empty.
+# dir = c(lower, higher) sets the two directions in 7 pt at the ends of the tick-label line (full-width panels only).
+# Fig. 3 preview variants (FIG3_VARIANT, prep_select_variants.py): mode "B" (pre "selB") draws, under each category's
+# cases-vs-reference box, a lighter box of its controls vs the same reference; "C" the cases box only; "D" (pre "selD")
+# the members' share of cases outside the range on a 0-100 % axis. mode "A" is the live figure, unchanged.
 cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG category", xnum = TRUE, above = FALSE,
-                        BH = if (above) 0.2 else 0.62) {
-  ct <- read_csv(file.path(D, "sel_categories.csv"), show_col_types = FALSE) %>% filter(comparison == panel, rank <= k)
-  mm <- read_csv(file.path(D, "sel_category_members.csv"), show_col_types = FALSE) %>% filter(comparison == panel)
-  stopifnot(nrow(ct) == k)
-  YB <- if (above) -0.36 else 0                                       # box centre relative to its row
+                        BH = if (above) 0.2 else 0.62, tax = FALSE, dir = NULL, YB_A = -0.36, LO = 0.30, pre = "sel", mode = "A") {
+  fs <- sprintf(if (tax) c("%s_tax_groups.csv", "%s_tax_group_members.csv") else c("%s_categories.csv", "%s_category_members.csv"), pre)
+  ct <- read_csv(file.path(D, fs[1]), show_col_types = FALSE) %>% filter(comparison == panel, rank <= k)
+  mm <- read_csv(file.path(D, fs[2]), show_col_types = FALSE) %>% filter(comparison == panel)
+  if (mode != "A") { ct <- rename(ct, median_auroc = median_value); mm <- rename(mm, mean_auroc = value)
+                     if ("ctrl_value" %in% names(mm)) mm <- rename(mm, ctrl_auroc = ctrl_value) }
+  if (mode == "B") { YO <- 0.055; BH <- 0.12 } else YO <- 0                # cases box raised, controls box beneath
+  if (tax) { ct <- rename(ct, category = phylum); mm <- rename(mm, category = phylum) }
+  stopifnot(nrow(ct) == k || (tax && nrow(ct) >= 1 && nrow(ct) < k))
+  YB <- if (above) YB_A else 0                                        # box centre relative to its row
   # KEGG names shortened where they would widen the label column (the caption gives the full name)
   SC <- c("Biosynthesis of other secondary metabolites" = "Other secondary metabolites",
           "Metabolism of terpenoids and polyketides" = "Terpenoids and polyketides",
-          "Glycan biosynthesis and metabolism" = "Glycan metabolism")
-  ct <- mutate(ct, lab = sprintf("%s (n = %d)", ifelse(category %in% names(SC), SC[category], category), n),
-               yy = k + 1 - rank, yb = yy + YB)
+          "Glycan biosynthesis and metabolism" = "Glycan metabolism",
+          # names met only in the preview variants (FIG3_VARIANT)
+          "Metabolism of other amino acids" = "Other amino acids", "Cellular community - prokaryotes" = "Cellular community",
+          "Xenobiotics biodegradation and metabolism" = "Xenobiotics degradation",
+          "Folding, sorting and degradation" = "Folding and sorting", "Carbohydrate metabolism" = "Carbohydrate metabolism",
+          "Metabolism of cofactors and vitamins" = "Cofactors and vitamins")
+  # the variants' three narrow columns need two names shorter still
+  if (mode != "A") SC[c("Biosynthesis of other secondary metabolites", "Metabolism of terpenoids and polyketides")] <-
+    c("Secondary metabolites", "Terpenoids, polyketides")
+  ct <- mutate(ct, lab = if (tax) sprintf('italic("%s")~"(n = %d)"', category, n)
+                         else sprintf("%s (n = %d)", ifelse(category %in% names(SC), SC[category], category), n),
+               yy = k + 1 - rank, yb = yy + YB + YO)
   # judged against the comparison's other gene families (dashed line = median of all eligible KOs, prep_select.py):
   # coloured by direction where the competitive test holds (BH q < 0.05), grey otherwise; the triangle gives direction
   ref <- unique(ct$overall_median); stopifnot(length(ref) == 1)
@@ -1504,13 +1533,21 @@ cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG ca
   d <- inner_join(mm, select(ct, category, lab, yy, yb, direction, col), by = "category")
   stopifnot(all(count(d, category)$n == ct$n[match(count(d, category)$category, ct$category)]))
   DC <- c(lower = LOW, higher = HIGH, ns = "#9A9A9A")
-  gx <- c(0, 0.25, 0.75, 1)
+  gx <- if (mode == "A") c(0, 0.25, 0.75, 1) else c(0, 0.25, 0.5, 0.75, 1)   # variants: 0.5 (or 50 %) ruled too
   gr <- if (above) expand.grid(x = gx, yy = ct$yy) %>% mutate(y0 = yy + YB - 0.13, y1 = yy + YB + 0.12)
         else data.frame(x = gx, y0 = 0.5, y1 = k + 0.5)
   # the median of all eligible gene families, drawn over the boxes so that each box is read against it
-  rl <- if (above) data.frame(y0 = ct$yb - 0.2, y1 = ct$yb + 0.2) else data.frame(y0 = 0.5, y1 = k + 0.5)
+  rl <- if (above) data.frame(y0 = ct$yb - 0.2, y1 = ct$yb + min(0.2, LO - 0.08)) else data.frame(y0 = 0.5, y1 = k + 0.5)
   g <- ggplot(d, aes(x = mean_auroc, y = yb, group = yy)) +
-    geom_segment(data = gr, aes(x = x, xend = x, y = y0, yend = y1), inherit.aes = FALSE, colour = "#D2D2D2", linewidth = 0.3) +
+    geom_segment(data = gr, aes(x = x, xend = x, y = y0, yend = y1), inherit.aes = FALSE, colour = "#D2D2D2", linewidth = 0.3)
+  if (mode == "B") {
+    # controls vs the reference, a lighter box of the same hue just beneath the cases box (median line only, no marker)
+    DCL <- c(lower = "#8E9CC0", higher = "#BC8A86", ns = "#BDBDBD")
+    for (cc in unique(d$col)) g <- g + geom_boxplot(data = filter(d, col == cc), aes(x = ctrl_auroc, y = yb - 2 * YO - 0.03, group = yy),
+                                                   orientation = "y", width = 0.085, linewidth = 0.25, fill = DCL[[cc]], colour = DCL[[cc]],
+                                                   alpha = 0.3, outlier.size = 0.35, outlier.stroke = 0, staplewidth = 0, median.linewidth = 0.4)
+  }
+  g <- g +
     geom_boxplot(aes(fill = col, colour = col), orientation = "y", width = BH, linewidth = 0.3, alpha = 0.35,
                  outlier.size = 0.5, outlier.stroke = 0, outlier.alpha = 1, staplewidth = 0, median.linewidth = 0.5) +
     geom_segment(data = rl, aes(x = ref, xend = ref, y = y0, yend = y1), inherit.aes = FALSE,
@@ -1519,8 +1556,10 @@ cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG ca
                colour = "white", size = 1.5, stroke = 0.3) +
     scale_fill_manual(values = DC, guide = "none") + scale_colour_manual(values = DC, guide = "none") +
     scale_shape_manual(values = c(lower = SH_B[["low"]], higher = SH_B[["high"]]), guide = "none") +
-    scale_y_continuous(breaks = if (above) NULL else ct$yy, labels = if (above) NULL else ct$lab, expand = c(0, 0)) +
-    scale_x_continuous(xlab, breaks = seq(0, 1, 0.25), labels = if (xnum) c("0", "", "0.5", "", "1") else NULL, expand = c(0, 0)) +
+    scale_y_continuous(breaks = if (above) NULL else ct$yy,
+                       labels = if (above) NULL else if (tax) parse(text = ct$lab) else ct$lab, expand = c(0, 0)) +
+    scale_x_continuous(xlab, breaks = seq(0, 1, 0.25), labels = if (!xnum) NULL else if (mode == "D") c("0", "", "50", "", "100") else c("0", "", "0.5", "", "1"),
+                       expand = c(0, 0)) +
     coord_cartesian(xlim = c(0, 1), ylim = c(0.5, k + 0.5), clip = "off") + labs(y = NULL, title = title) +
     theme(panel.grid = element_blank(), panel.grid.major = element_blank(), axis.line = element_blank(), axis.ticks.y = element_blank(),
           axis.text.y = element_text(size = F6, colour = INK), axis.text.x = element_text(size = F7, colour = INK2),
@@ -1528,20 +1567,33 @@ cat_panel_b <- function(panel, k, xlab = NULL, title = "gene families by KEGG ca
           axis.title.x = element_text(size = F8),
           plot.title = element_text(size = F8, face = "bold", colour = INK, hjust = 0, margin = margin(0, 0, 2, 0)),
           plot.title.position = "plot", plot.margin = margin(2, 8, 2, 2))
-  if (above) g <- g + geom_text(data = ct, aes(x = 0, y = yy - 0.06, label = lab), inherit.aes = FALSE, hjust = 0, vjust = 0,
-                                size = pt(F6), family = FONT, colour = INK)
+  if (above) g <- g + geom_text(data = ct, aes(x = 0, y = yb + LO, label = lab), inherit.aes = FALSE, hjust = 0, vjust = 0,
+                                size = pt(F6), family = FONT, colour = INK, parse = tax)
+  if (!is.null(dir)) {
+    # on the tick-label line, inside the 0-0.5 and 0.5-1 spans, clear of the 0, 0.5 and 1 labels
+    tl <- function(l, x, hj) annotation_custom(grid::textGrob(l, x = unit(x, "npc"), y = unit(-5.5, "pt"), hjust = hj, vjust = 1,
+                                                              gp = grid::gpar(fontfamily = FONT, fontsize = F6, col = INK2)),
+                                               xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = -Inf)
+    g <- g + tl(paste("\u2190", dir[1]), 0.04, 0) + tl(paste(dir[2], "\u2192"), 0.96, 1)
+  }
   g
 }
 
 # ---- BICOB Fig. 3: three diseases, ordered from the grossest disruption to the subtlest: C. difficile infection (one
 # cohort, assembly pipeline), inflammatory bowel disease (one cohort, HMP_2019, read pipeline) and colorectal cancer
 # (nine cohorts, read pipeline). The per-feature rows (c-e) are the rule's top k families (KF below, a prefix of the k
-# that prep_select.py ranked, so the rows are the same rule's, only fewer); beneath, the top KC gene-family categories
+# that prep_select.py ranked, so the rows are the same rule's, only fewer); beneath, the top KT phyla and KC gene-family categories
 # of each disease (f, cat_panel_b).
 fig4_bicob <- function() {
-  KF <- c(cdi = 6, ibd = 5, crc = 5)                                  # families drawn per disease
-  KC <- 4                                                             # gene-family categories per disease
-  HAB <- 1.7; HCAT <- 1.2; HTOT <- 5.58                              # heights (in): (a, b), (f), figure
+  # FIG3_VARIANT = B, C or D renders a preview variant (prep_select_variants.py, selB_* / selD_*); unset or A, the live figure
+  V <- Sys.getenv("FIG3_VARIANT", "A"); if (V == "") V <- "A"; stopifnot(V %in% c("A", "B", "C", "D"))
+  PRE <- c(A = "sel", B = "selB", C = "selB", D = "selD")[[V]]
+  KF <- c(cdi = 5, ibd = 4, crc = 4)                                  # families drawn per disease
+  KC <- 4; KT <- 3                                                    # gene-family categories, phyla per disease
+  RW <- 0.16                                                          # height of one row of (f) (in)
+  # heights (in): (a, b); the bars (c-e), 1.15 in of heads and axis plus 0.087 in per row; (f), 0.765 in of titles and
+  # axis plus RW per row
+  HAB <- 1.6; HBAR <- 1.15 + 0.087 * sum(KF); HCAT <- 0.765 + RW * (KT + KC)
   # one-line names for the function rows, so that a row is one line high at 122 mm (the caption gives the full names)
   SHORT <- c("thiamin formation from pyrithiamine and oxythiamine (yeast)" = "thiamin formation (yeast)",
              "L-isoleucine biosynthesis I (from threonine)" = "L-isoleucine biosynthesis I",
@@ -1558,8 +1610,9 @@ fig4_bicob <- function() {
       mutate(name = factor(as.character(name), intersect(levels(name), keep)))
     S$ital <- keep; S
   }
-  A <- sel_rows("cdi", "patients", SHORT); I <- sel_rows("ibd", "patients", SHORT); B <- sel_rows("crc", "patients", SHORT)
-  stopifnot(A$n_p == 56, A$n_c == 14, I$n_p == 62, I$n_c == 20, nrow(A$ft) == 12, nrow(I$ft) == 12, nrow(B$ft) == 12)
+  A <- sel_rows("cdi", "patients", SHORT, PRE); I <- sel_rows("ibd", "patients", SHORT, PRE); B <- sel_rows("crc", "patients", SHORT, PRE)
+  NF <- if (V == "A") 12 else 8                                       # the variant files hold the top 8 families only
+  stopifnot(A$n_p == 56, A$n_c == 14, I$n_p == 62, I$n_c == 20, nrow(A$ft) == NF, nrow(I$ft) == NF, nrow(B$ft) == NF)
   A <- topk(A, KF[["cdi"]]); I <- topk(I, KF[["ibd"]]); B <- topk(B, KF[["crc"]])
   # row labels at the 7 pt floor
   BXc <- 1.3
@@ -1570,12 +1623,32 @@ fig4_bicob <- function() {
   d1 <- f3_share_b(I$sh, "patients", "bacterial families", I$ital, "IBD", xnum = FALSE, heads = hd(I)) + labs(tag = "d") + TAG_IN
   e1 <- f3_share_b(B$sh, "patients", "bacterial families", B$ital, "colorectal cancer",
                    "% of samples in each call", heads = hd(B)) + labs(tag = "e") + TAG_IN
-  # (f) the gene families of each disease by KEGG category, three narrow columns side by side, names over the boxes
-  XL <- "AUROC of each gene family (cases vs controls)"
-  f1 <- cat_panel_b("cdi", KC, XL, bquote(bolditalic("C. difficile")*bold(" infection")), above = TRUE) + labs(tag = "f") + TAG_IN +
-    theme(plot.title = element_text(margin = margin(0, 0, 2, 13)), plot.margin = margin(2, 6, 2, 2))
-  f2 <- cat_panel_b("ibd", KC, XL, "IBD", above = TRUE) + theme(plot.margin = margin(2, 6, 2, 8))
-  f3 <- cat_panel_b("crc", KC, XL, "colorectal cancer", above = TRUE) + theme(plot.margin = margin(2, 6, 2, 8))
+  # (f) each disease in a narrow column, names over the boxes, in two blocks on one AUROC axis: the genera by phylum
+  # (top KT phyla) over the gene families by KEGG category (top KC), each block against its own overall median. The
+  # block is named once, over the first column (the other columns carry an empty line in its place, so rows align).
+  BT <- theme(plot.subtitle = element_text(size = F6, face = "bold", colour = INK2, margin = margin(1, 0, 2.5, 0)))
+  NOX <- theme(axis.ticks.x = element_blank(), axis.ticks.length.x = unit(0, "pt"))
+  ft <- function(dz, ttl, first) cat_panel_b(dz, KT, NULL, ttl, xnum = FALSE, above = TRUE, tax = TRUE, YB_A = -0.36, LO = 0.21,
+                                             pre = PRE, mode = V) + NOX + BT +
+    labs(subtitle = if (first) "taxonomy (genera by phylum)" else " ") +
+    theme(plot.margin = margin(2, 6, 0, if (first) 2 else 8))
+  fc <- function(dz, first) cat_panel_b(dz, KC, NULL, NULL, above = TRUE, YB_A = -0.36, LO = 0.25, pre = PRE, mode = V) + BT +
+    labs(subtitle = if (first) "gene families (KOs by KEGG category)" else " ") +
+    theme(plot.margin = margin(1, 6, 1, if (first) 2 else 8))
+  f1 <- ft("cdi", bquote(bolditalic("C. difficile")*bold(" infection")), TRUE) + labs(tag = "f") + TAG_IN +
+    theme(plot.title = element_text(margin = margin(0, 0, 2, 13)))
+  f2 <- ft("ibd", "IBD", FALSE); f3 <- ft("crc", "colorectal cancer", FALSE)
+  g1 <- fc("cdi", TRUE); g2 <- fc("ibd", FALSE); g3 <- fc("crc", FALSE)
+  # one axis title for the three columns, the two directions at its ends (left: AUROC < 0.5 in every column)
+  tg <- function(l, x, hj, fs, col) grid::textGrob(l, x = x, y = unit(0.5, "npc"), hjust = hj,
+                                                   gp = grid::gpar(fontfamily = FONT, fontsize = fs, col = col))
+  XT <- switch(V, A = c("\u2190 lower in cases", "AUROC of each genus or gene family (cases vs controls)", "higher in cases \u2192"),
+               B = , C = c("\u2190 lower in cases than reference", "AUROC vs reference adults", "higher in cases than reference \u2192"),
+               D = c("\u2190 fewer cases outside", "% of cases outside the range", "more cases outside \u2192"))
+  xt <- wrap_elements(full = grid::gTree(children = grid::gList(
+    tg(XT[1], unit(2, "pt"), 0, F6, INK2),
+    tg(XT[2], unit(0.5, "npc"), 0.5, F7, INK),
+    tg(XT[3], unit(1, "npc") - unit(6, "pt"), 1, F6, INK2)))) + theme(plot.margin = margin(0, 0, 0, 0))
   key1 <- key_fill_b()
   # (a) every assessed feature and (b) the two per-sample summaries, on one set of rows
   b_cd <- read_csv(file.path(D, "f3_breakdown_cdi.csv"), show_col_types = FALSE) %>%
@@ -1629,14 +1702,14 @@ fig4_bicob <- function() {
   mt <- bind_rows(read_csv(file.path(D, "f3_metrics.csv"), show_col_types = FALSE),
                   read_csv(file.path(D, "sel_ibd_metrics.csv"), show_col_types = FALSE)) %>% filter(group %in% GL) %>%
     mutate(grp = factor(group, GL), dis = factor(dis, DZ),
-           y = ifelse(metric == "fraction outside", 100 * pmin(value, FO_CAP), value))
+           y = ifelse(metric == "fraction outside", 100 * pmin(value, FO_CAP), -value))   # checkGM-WI = -decision function
   stopifnot(!anyNA(mt$dis))
   ma <- bind_rows(read_csv(file.path(D, "f3_metrics_auroc.csv"), show_col_types = FALSE),
                   read_csv(file.path(D, "sel_ibd_metrics_auroc.csv"), show_col_types = FALSE)) %>%
     mutate(lab = sprintf("AUROC %.2f", auroc))
   # vertical boxes, groups along x and the metric in its own unit on y; the AUROC is a 7 pt note in the top corner,
   # in headroom added above the data. Fraction outside is capped at 40 % (the top label reads "≥40").
-  YT <- c("deviation score" = "deviation score\n(log-odds)", "fraction outside" = "fraction outside\n(% of features)")
+  YT <- c("deviation score" = "checkGM-WI\n(log-odds)", "fraction outside" = "checkGM-FO\n(% of features)")
   b_one <- function(dz, met, last) {
     d <- filter(mt, dis == dz, metric == met); m <- filter(ma, dis == dz, metric == met); stopifnot(nrow(m) == 1)
     fo <- met == "fraction outside"; fl <- if (fo) ACC_L else ACC
@@ -1669,10 +1742,14 @@ fig4_bicob <- function() {
                    ncol = 4, widths = c(0.65, 0.65, 0.6, 0.6)) + plot_layout(axis_titles = "collect")
   # (c-e) hold taxonomy only, so their rows need no layer label: the family names and the caption carry it
   bars <- wrap_plots(c1, d1, e1, ncol = 1, heights = unname(KF))
-  cats <- (f1 | f2 | f3) + plot_layout(axis_titles = "collect_x")
+  cats <- wrap_plots(A = f1, B = f2, C = f3, D = g1, E = g2, F = g3, G = xt, design = "ABC\nDEF\nGGG") +
+    plot_layout(heights = unit(c(KT, KC, 10), c("null", "null", "pt")))
   p <- wrap_elements(full = ab) / wrap_elements(full = bars) / key1 / wrap_elements(full = cats) +
-    plot_layout(heights = unit(c(HAB, 1, 10, HCAT), c("in", "null", "pt", "in")))
+    plot_layout(heights = unit(c(HAB, 1, 10, HCAT), c("in", "null", "pt", "in"))) +
+    plot_annotation(theme = theme(plot.margin = margin(0, 0, 0, 0)))
+  HTOT <- HAB + HBAR + 10 / 72 + HCAT - 4 / 72                        # less the outer margins removed above
   save_fig(p, "fig4", BW, HTOT)
+  message(sprintf("fig4 height %.2f in (%.1f mm)", HTOT, 25.4 * HTOT))
 }
 
 # ---- BICOB ageing figure: the six slope panels as a 3 x 2 grid, the two summary slopes stacked beside them
@@ -1699,10 +1776,10 @@ fig6_bicob <- function() {
     theme(panel.grid.major.y = element_blank(), panel.grid.minor = element_blank(),
           axis.text.y = element_text(face = "italic", colour = INK, size = F7), axis.ticks.y = element_blank())
   sm <- read_csv(file.path(D, "f6_metrics.csv"), show_col_types = FALSE) %>%
-    mutate(y = ifelse(metric == "fraction outside", 100 * median, median)) %>%
+    mutate(y = ifelse(metric == "fraction outside", 100 * median, -median)) %>%   # checkGM-WI = -decision function
     select(metric, study, arm, y, auroc_old) %>% pivot_wider(names_from = arm, values_from = y) %>% mutate(d = old - young)
   stopifnot(nrow(sm) == 12, !anyNA(sm$d))
-  YT6 <- c("deviation score" = "change in deviation score\n(log-odds)", "fraction outside" = "change in fraction outside\n(% of features)")
+  YT6 <- c("deviation score" = "change in checkGM-WI\n(log-odds)", "fraction outside" = "change in checkGM-FO\n(% of features)")
   s_one <- function(met) {
     d <- filter(sm, metric == met)
     ggplot(d, aes(1, d)) + geom_hline(yintercept = 0, colour = MED, linewidth = 0.35) +
@@ -1745,7 +1822,7 @@ fig5_bicob <- function() {
     guides(fill = guide_legend(direction = "horizontal", keywidth = unit(8, "pt"), keyheight = unit(7, "pt"))) +
     scale_y_continuous(breaks = seq(0, 60, 10), labels = function(x) ifelse(x %% 20 == 0 & x < 60, x, ""), expand = c(0, 0)) +
     coord_cartesian(ylim = c(0, 62), clip = "off") +
-    labs(y = "fraction outside\n(% of features)", x = NULL, tag = "a") + TAG_IN +
+    labs(y = "checkGM-FO\n(% of features)", x = NULL, tag = "a") + TAG_IN +
     theme(panel.grid.major.x = element_blank(), axis.text.x = element_text(colour = INK, size = F7, lineheight = 0.9, vjust = 1),
           axis.title.y = element_text(size = F7, colour = INK, lineheight = 0.95),
           legend.position = "top", legend.justification = c(1, 1), legend.margin = margin(0, 0, 0, 0),
@@ -1769,7 +1846,7 @@ fig5_bicob <- function() {
     scale_x_discrete(limits = ord) +
     # the unit on the labels and the quantity in a title: a y title would run into the tag in this short panel
     scale_y_continuous(NULL, labels = function(x) paste0(x, "%"), breaks = c(0, 5, 10), limits = c(0, 11.2), expand = expansion(0)) +
-    labs(x = NULL, tag = "b", title = "fraction of families outside, per country") + TAG_IN +
+    labs(x = NULL, tag = "b", title = "checkGM-FO of families, per country") + TAG_IN +
     theme(panel.grid.major.x = element_blank(), plot.title.position = "plot",
           plot.title = element_text(size = F7, colour = INK, face = "plain", hjust = 0, margin = margin(0, 0, 3, 13)),
           axis.text.x = element_text(colour = INK, size = F6, angle = 90, hjust = 1, vjust = 0.5), plot.margin = margin(2, 2, 2, 13))
@@ -1782,7 +1859,8 @@ fig5_bicob <- function() {
     labs(tag = "c") + TAG_IN   # taxonomy only, so no layer label: the genus names and the caption carry it
   # (d) the gene families by KEGG category (cat_panel_b), names in a label column: at full width the axis stays long
   KH <- 5
-  c2 <- cat_panel_b("hadza", KH, "AUROC of each gene family (Hadza vs other adults)", "gene families by KEGG category") +
+  c2 <- cat_panel_b("hadza", KH, "AUROC of each gene family (Hadza vs other adults)", "gene families (KOs) by KEGG category",
+                    dir = c("lower in Hadza", "higher in Hadza")) +
     labs(tag = "d") + TAG_IN + theme(plot.title = element_text(margin = margin(0, 0, 2, 13)))
   key <- key_fill_b()
   # b is wrapped so that its rotated country names do not push panel (a)'s axis title down to their depth

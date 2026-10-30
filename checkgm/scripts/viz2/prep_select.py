@@ -32,9 +32,21 @@ import numpy as np, pandas as pd, pyarrow.dataset as ds
 from sklearn.metrics import roc_auc_score
 
 P = (os.environ.get("CHECKGM_PROJECT") or "/home/classes/bios/270/khoa/meta2/project").rstrip("/")
-OUT = f"{P}/figures/v2/data"
+OUT = os.environ.get("CHECKGM_FIGDATA") or f"{P}/figures/v2/data"
 BA = f"{P}/refs/gut-assembly-adult-global-v0.8-lenient"; BB = f"{P}/refs/gut-reads-adult-global-v0.2-lenient"
 CDI = "PRJEB26165"; HADZA = "PRJEB49206"; MIN_PREV = 0.5; MIN_GRP = 5
+# Missing at >= 97.5 % band prevalence (2026-10-29). The score tables were written with the earlier 0.70 rule; every
+# table is re-decided on load into select(): an expected_but_missing row whose band prevalence in the scoring bundle is
+# < 0.975 becomes "absent, as in reference" (no row; calls.drop_absent), so the ranking (missing -> 0th percentile; a
+# functional feature absent as in reference left out), the rows drawn and their calls all follow the 0.975 rule, and
+# n_missing in the breakdowns is recounted. (Re-picked; the 0.70 outputs are in figures/v2/data_premissing975/.)
+sys.path.insert(0, f"{P}/scripts/viz_final"); import calls as CL
+BOF = {"cdi": lambda s_: CL.bundle_s8(CDI)}
+BOF["crc"] = BOF["ibd"] = BOF["age"] = CL.reads_bundle_of(pd.read_parquet(f"{P}/work/s12/B/meta.parquet").drop_duplicates("sample"))
+BOF["hadza"] = CL.assembly_bundle_of(pd.read_parquet(f"{P}/work/s12/A/meta.parquet").drop_duplicates("sample"))
+def _ebmB(layers):
+    return ds.dataset(f"{P}/work/s12/B/oos_scores.parquet").to_table(columns=["sample", "layer", "feature_id", "band", "call"],
+        filter=(ds.field("call") == "expected_but_missing") & ds.field("layer").isin(layers)).to_pandas()
 
 tax = pd.read_parquet(f"{P}/resources/backbone/ncbi_taxonomy.parquet", columns=["taxid", "name", "domain_taxid"])
 tax["taxid"] = tax.taxid.astype(str)
@@ -69,6 +81,8 @@ def select(X, meta, layer, bundle, k, panel, block):
     """X: sample, feature_id, percentile, call (rows present); meta: sample, study, grp in {A, B}."""
     X = X.assign(feature_id=X.feature_id.astype(str))
     X = X[X["sample"].isin(set(meta["sample"]))]
+    if panel in BOF and "band" in X:                                     # 0.975 rule before ranking (see BOF)
+        X = CL.drop_absent(X.assign(layer=layer), BOF[panel]).drop(columns="layer")
     prev = prevalent(bundle, layer)
     studies = sorted(meta.study.unique())
     st_of = meta.set_index("sample").study
@@ -148,7 +162,7 @@ def run(panel, Xs, meta, specs):
 
 # ---- C. difficile: s8 leave-one-study-out scores, primary analyses, 56 cases vs 14 controls (as prep.py)
 inv = pd.read_parquet(f"{P}/work/s0/inventory.parquet", columns=["analysis_id", "cur_Health_status_group", "is_primary_analysis"]).set_index("analysis_id")
-sc = pd.read_parquet(f"{P}/work/s8/scores/{CDI}.parquet", columns=["analysis_id", "layer", "feature_id", "percentile", "call"],
+sc = pd.read_parquet(f"{P}/work/s8/scores/{CDI}.parquet", columns=["analysis_id", "layer", "feature_id", "band", "percentile", "call"],
                      filters=[("layer", "in", ["taxonomy_family", "ko_eggnog"])]).rename(columns={"analysis_id": "sample"})
 ids = sc["sample"].unique()
 mc = pd.DataFrame({"sample": ids}); mc = mc[mc["sample"].map(inv.is_primary_analysis).astype(bool)]
@@ -166,18 +180,18 @@ mr = mB[(mB.role == "case_control") & mB.study.isin(crc_st)][["sample", "study",
 mr["group"] = np.where(mr.is_healthy, "controls", "CRC patients"); mr["grp"] = np.where(mr.is_healthy, "A", "B"); mr = mr.drop(columns="is_healthy")
 DB = ds.dataset(f"{P}/work/s12/B/oos_scores.parquet")
 def load(dset, samples, layer):
-    return dset.to_table(columns=["sample", "feature_id", "percentile", "call"],
+    return dset.to_table(columns=["sample", "feature_id", "band", "percentile", "call"],
                          filter=(ds.field("layer") == layer) & ds.field("sample").isin(list(samples))).to_pandas()
 # gene families as HUMAnN KOs (not MetaCyc pathways), so that one KEGG category scheme serves all three comparisons
 def load_prev(dset, samples, layer, bundle):   # only features that can pass the prevalence filter, to keep memory small
     pv = prevalent(bundle, layer); keep = [f for f, v in pv.items() if v >= MIN_PREV]
-    return dset.to_table(columns=["sample", "feature_id", "percentile", "call"],
+    return dset.to_table(columns=["sample", "feature_id", "band", "percentile", "call"],
                          filter=(ds.field("layer") == layer) & ds.field("sample").isin(list(samples)) & ds.field("feature_id").isin(keep)).to_pandas()
 run("crc", {"taxonomy_family": load(DB, mr["sample"], "taxonomy_family"), "ko_humann": load_prev(DB, mr["sample"], "ko_humann", BB)}, mr,
     [("taxonomy_family", BB, 6, "bacterial families"), ("ko_humann", BB, 6, "gene families")])
 # Fig. 3a's colorectal breakdown of every assessed gene family, computed as prep.py computes f3_breakdown_crc.csv (the
 # same s12 summaries, the same three groups) but for ko_humann instead of pathway_humann
-_sB = pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet", filters=[("layer", "==", "ko_humann")])
+_sB = CL.summaries975(pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet", filters=[("layer", "==", "ko_humann")]), _ebmB(["ko_humann"]), BOF["crc"])
 _bk = []
 for g, ids in (("CRC patients", mr.loc[mr.grp == "B", "sample"]), ("controls", mr.loc[mr.grp == "A", "sample"]),
                ("reference adults", mB.drop_duplicates("sample").loc[lambda m: m.role == "reference_pool", "sample"])):
@@ -228,7 +242,8 @@ run("ibd", {"taxonomy_family": load(DB, mi["sample"], "taxonomy_family"), "ko_hu
     [("taxonomy_family", BB, 6, "bacterial families"), ("ko_humann", BB, 6, "gene families")])
 # Fig. 3a breakdown, computed as sel_breakdown_crc_ko.csv (and prep.py's f3_breakdown_crc.csv for families) from the s12
 # summaries: per sample the share of assessed + missing features in each call, averaged over a group's samples
-_sI = pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet", filters=[("layer", "in", ["taxonomy_family", "ko_humann"])])
+_sI = CL.summaries975(pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet", filters=[("layer", "in", ["taxonomy_family", "ko_humann"])]),
+                      _ebmB(["taxonomy_family", "ko_humann"]), BOF["ibd"])
 _bi = []
 for layer, blk in (("taxonomy_family", "bacterial families"), ("ko_humann", "gene families")):
     L_ = _sI[_sI.layer == layer]
@@ -331,3 +346,50 @@ pd.concat(cats)[["comparison", "category", "n", "median_auroc", "q1", "q3", "iqr
   .to_csv(f"{OUT}/sel_categories.csv", index=False)
 pd.concat(mem).to_csv(f"{OUT}/sel_category_members.csv", index=False)
 print("written sel_categories.csv, sel_category_members.csv, sel_breakdown_crc_ko.csv")
+
+# ---- taxonomy summary by phylum (BICOB Fig. 3f, top block). Every eligible genus of a disease comparison, scored and
+# filtered by the per-feature rule above (select(); its ranking rows are not added to sel_ranking.csv), is placed in
+# its NCBI phylum (phylum_taxid of the taxonomy backbone; current names, e.g. Bacillota, Bacteroidota). The same
+# competitive test as for the KEGG categories: shift = phylum median AUROC - median of all eligible genera, two-sided
+# Mann-Whitney of members vs non-members, BH across the comparison's phyla; a phylum needs >= MIN_PHY eligible genera.
+# Genera without an assigned phylum stay in the reference median and the non-member sets.
+MIN_PHY = 5
+_tx = pd.read_parquet(f"{P}/resources/backbone/ncbi_taxonomy.parquet", columns=["taxid", "name", "phylum_taxid"])
+_tx["taxid"] = _tx.taxid.astype(str)
+PHY_OF = dict(zip(_tx.taxid, _tx.phylum_taxid)); PHY_NAME = dict(zip(_tx.taxid, _tx.name))
+_nR = len(RANK)
+_scg = pd.read_parquet(f"{P}/work/s8/scores/{CDI}.parquet", columns=["analysis_id", "layer", "feature_id", "percentile", "call"],
+                       filters=[("layer", "==", "taxonomy_genus")]).rename(columns={"analysis_id": "sample"})
+assert len(_scg)
+def genus_rank(X, meta, bundle, pn):   # select()'s ranking of every eligible genus, kept out of RANK
+    select(X, meta, "taxonomy_genus", bundle, 0, pn, "genera"); return RANK.pop()
+_gen = {"cdi": genus_rank(_scg, mc, BA, "cdi"), "ibd": genus_rank(load(DB, mi["sample"], "taxonomy_genus"), mi, BB, "ibd"),
+        "crc": genus_rank(load(DB, mr["sample"], "taxonomy_genus"), mr, BB, "crc")}
+assert len(RANK) == _nR
+tg, tm = [], []
+for pn, r in _gen.items():
+    r = r.assign(phylum_taxid=r.feature_id.map(PHY_OF))
+    r["phylum"] = [PHY_NAME.get(str(int(t))) if pd.notna(t) and t > 0 else None for t in r.phylum_taxid]
+    m = r.dropna(subset=["phylum"])[["feature_id", "name", "phylum", "mean_auroc"]].rename(columns={"phylum": "group"}) \
+         .assign(comparison=pn, n_eligible=len(r), n_assigned=lambda d: len(d))
+    ref = r.mean_auroc.median()
+    s = m.groupby("group").mean_auroc.agg(n="size", median_auroc="median", q1=lambda x: x.quantile(.25),
+                                          q3=lambda x: x.quantile(.75)).reset_index()
+    s = s[s.n >= MIN_PHY].assign(comparison=pn, iqr=lambda d: d.q3 - d.q1, overall_median=ref,
+                                shift=lambda d: d.median_auroc - ref,
+                                direction=lambda d: np.where(d.median_auroc >= ref, "higher", "lower"),
+                                strength=lambda d: (d.median_auroc - ref).abs())
+    ins = m.groupby("group").feature_id.agg(set)
+    s["p"] = [mannwhitneyu(r.mean_auroc[r.feature_id.isin(ins[c])], r.mean_auroc[~r.feature_id.isin(ins[c])]).pvalue
+              for c in s.group]
+    s["q"] = multipletests(s.p, method="fdr_bh")[1] if len(s) else []
+    s = s.sort_values(["strength", "group"], ascending=[False, True]); s["rank"] = np.arange(1, len(s) + 1)
+    s["n_eligible"] = len(r); s["n_assigned"] = len(m)
+    print(f"{pn}/taxonomy_genus: {len(r)} eligible genera, {len(m)} with a phylum, {len(s)} phyla >= {MIN_PHY}; overall median {ref:.3f}")
+    print(s[["group", "n", "median_auroc", "shift", "p", "q"]].round(4).to_string(index=False))
+    tg.append(s.drop(columns="strength")); tm.append(m[m.group.isin(set(s.group))])
+pd.concat(tg).rename(columns={"group": "phylum"})[["comparison", "phylum", "n", "median_auroc", "q1", "q3", "iqr", "overall_median",
+                                                   "shift", "p", "q", "direction", "rank", "n_eligible", "n_assigned"]] \
+  .to_csv(f"{OUT}/sel_tax_groups.csv", index=False)
+pd.concat(tm).rename(columns={"group": "phylum"}).to_csv(f"{OUT}/sel_tax_group_members.csv", index=False)
+print("written sel_tax_groups.csv, sel_tax_group_members.csv")

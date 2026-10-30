@@ -5,7 +5,7 @@ Every count the figures print (assessed, low, high, expected-but-missing) is com
 import os, sys
 import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import tokens as T
-sys.path.insert(0, T.P); from checkgm.paths import bundle_A
+sys.path.insert(0, T.P); from refmb.paths import bundle_A
 
 STUDY, CASE = "PRJEB26165", "MGYA00694698"
 MIN_PREV = 0.5
