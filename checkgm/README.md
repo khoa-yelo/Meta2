@@ -28,69 +28,80 @@ de-duplicated, but they are detected and they are held out together whenever one
 (`docs/validation.md` section 2).
 
 The output for a sample is, per layer, the percentile of every detected feature within the reference distribution, a
-call (`within`, `low`, `high`, or `expected_but_missing`), and one sample-level test: whether the fraction of features
-outside the central 95 % band exceeds the 5 % a healthy sample is expected to show.
-
-## Install
-
-```bash
-pip install git+https://github.com/khoa-yelo/Meta2.git@checkgm#subdirectory=checkgm
-checkgm --version          # checkgm 0.8.2
-```
+call (below, within or above the reference range, or missing although the reference expects the feature), and two
+sample-level numbers: **checkGM-FO**, the fraction of features outside the central 95 % range, with a test of whether it
+exceeds the 5 % a healthy sample is expected to show, and **checkGM-WI**, a supervised wellness index reported with its
+percentile among healthy and control samples ([Outputs](#outputs)).
 
 Two spellings of one name are used deliberately: checkGM for the project and the paper, `checkgm` for the package, the
 console script and the container tag.
 
-Requirements: Python 3.10 or later; numpy, pandas, scipy, pyarrow, pyyaml and tabulate are installed automatically.
-To work from a clone: `cd checkgm && pip install -e ".[test]" && pytest` (174 tests, about 145 s). The quotes matter
-in zsh, which would otherwise read `.[test]` as a glob. `pip install "checkgm[figures]"` adds matplotlib, which
-`checkgm assess` uses to draw the per-sample report figure; without it the tables are written and the figure is
-skipped with a note.
+## Installation
 
-The package itself assesses and scores. Producing the measurement from raw reads needs the pipeline containers below.
+**Prerequisites.** Linux, Python 3.10 or later, `pip` and `git`. numpy, pandas, scipy, pyarrow, pyyaml and tabulate are
+installed automatically. Assessing and scoring need nothing else. Measuring a sample from raw reads additionally needs
+Apptainer (or Singularity), a pipeline image and that pipeline's databases ([From raw reads](#from-raw-reads)).
 
-## Commands
+**Install the package** (a virtual environment is recommended):
 
-Five commands cover the whole workflow for one sample, and a sixth, `compare`, compares groups of assessed samples;
-`checkgm <command> --help` documents every argument:
+```bash
+python3 -m venv checkgm-env && source checkgm-env/bin/activate
+pip install "git+https://github.com/khoa-yelo/Meta2.git@checkgm#subdirectory=checkgm"
+checkgm --version          # checkgm 0.8.2
+```
 
-| command | what it does |
-|---|---|
-| `setup` | downloads the reference baselines (`setup bundles`), or a pipeline's reference databases (`setup db`) |
-| `profile` | runs a measurement pipeline on raw reads: assembly, or MetaPhlAn 3 |
-| `assess` | places a sample against its baseline — percentiles, calls, report and figure |
-| `score` | the supervised health score, computed from an `assess` output; higher is healthier, and `healthy_percentile` gives the percent of healthy and control samples scoring lower (not a probability of disease; whole studies differ, so read it with that in mind, and it holds for samples new to the model, not for samples of its training studies); one model ships per pipeline (read, assembly) and the one matching the assessment's baseline is applied |
-| `end-to-end` | `profile`, then `assess`, then `score`, under one output directory |
-| `compare` | compares two groups of assessed samples feature by feature, in percentile points of the reference, with a stratified rank test (see [Comparing two groups](#comparing-two-groups)) |
+**Or from source**, which also gives the example files, the container recipes and the tests:
 
-`assess` works out what kind of input it was given from what the path holds — an assembly query directory, an MGnify v5
-analysis directory, a MetaPhlAn profile, or a directory `assess` itself wrote — so one command covers every entry
-point. Re-running it on its own output re-scores without repeating the normalization, which is how a sample is compared
-against a second baseline or calibration.
+```bash
+git clone -b checkgm https://github.com/khoa-yelo/Meta2.git
+cd Meta2/checkgm
+pip install .                      # development: pip install -e ".[test]" && pytest
+```
 
-Both commands that can start a very large or very long job (`setup db`, `profile`) check their prerequisites first and
-take `--dry-run`, so the size of a 90 GB download or the exact pipeline invocation can be seen before committing to it.
+The quotes around `".[test]"` matter in zsh, which would otherwise read it as a glob. Two optional extras exist:
+`test` (pytest) and `figures` (matplotlib, `pip install ".[figures]"` from the clone, or `pip install matplotlib` in the
+same environment). `checkgm assess` uses matplotlib to draw the per-sample report figure; without it the tables are
+written and the figure is skipped with a note.
 
-The stages these are built from stay available under their own names (`normalize`, `import-mgnify`, `import-metaphlan`,
-`score-normalized`, `run-normalize`, `run-mgnify`, `run-metaphlan`) and are unchanged; the paper's methods refer to
-them. One rename matters: `score` now means the health score, and what `score` used to do is `assess`, or
-`score-normalized` for the stage on its own. Passing the old flags to `score` prints that redirect.
+The package itself assesses and scores. A baseline bundle has to be obtained separately
+([Get a reference bundle](#get-a-reference-bundle)).
 
 ## Get a reference bundle
 
 Bundles, the assembly-based pipeline image and the baseline pool accession lists are too large for GitHub and are
-distributed beside it; a Zenodo deposit covering them and the container image `checkgm_assembly.sif` is prepared, and its
-DOI is reserved as `10.5281/zenodo.23181418` and will resolve once the record is public. **That deposit is not public yet**, so until it is, the archives have to be requested
-from the authors and given to `setup` directly:
+distributed beside it. A Zenodo deposit covering them and the container image `checkgm_assembly.sif` is prepared and its
+DOI is reserved as `10.5281/zenodo.23181418`. **That record is not public yet**, so the DOI does not resolve and nothing
+can be downloaded from it today. Until it is published, the archives have to be requested from the authors and given
+to `setup` as a local directory (or a base URL) with `--url`:
 
 ```bash
+checkgm setup bundles --dest ~/checkgm-bundles --url /path/holding/the/archives --dry-run   # lists names and sizes
 checkgm setup bundles --dest ~/checkgm-bundles --url /path/holding/the/archives
+export CHECKGM_BUNDLES=~/checkgm-bundles
+checkgm bundles            # one line per installed bundle: id, assembly|reads, pool size, path
+```
+
+`setup bundles` copies or downloads each archive, verifies it against the SHA-256 recorded in the package (the table
+below), unpacks it under `--dest` and skips what is already present and correct. By default it fetches the two released
+baselines, `gut-assembly-adult-global-v0.9-lenient` and `gut-reads-adult-global-v0.3-lenient` (about 120 MB together);
+`--only assembly`, `--only read` or `--only <bundle id>` (repeatable) narrows or changes the selection, which is how an
+evaluation bundle (v0.8 / v0.2) is fetched. Without `--url` the command resolves the reserved DOI, which fails with an
+explanatory message for as long as the record is unpublished; once it is public the same command works without `--url`.
+`--bundle` accepts either a bundle id looked up under `$CHECKGM_BUNDLES` or the path of an unpacked bundle directory,
+so an archive can also be verified and unpacked by hand:
+
+```bash
+mkdir -p ~/checkgm-bundles && cd ~/checkgm-bundles
+# obtain gut-reads-adult-global-v0.3-lenient.tar.gz into this directory first: there is no public URL yet (see above)
+sha256sum -c <<< "57e9b9e2fb4b8631684c92d666b6819f5b5d969f182c5de3e21fae0f1b652480  gut-reads-adult-global-v0.3-lenient.tar.gz"
+tar xzf gut-reads-adult-global-v0.3-lenient.tar.gz
 export CHECKGM_BUNDLES=~/checkgm-bundles
 ```
 
-`setup bundles` verifies every archive against the checksum recorded below, skips what is already present and correct,
-and prints the sizes first with `--dry-run`. Once the deposit is public the same command works without `--url`. The
-table is also what a request to the authors should yield, so that whatever arrives can be checked by hand:
+The table is what a request to the authors should yield, so that whatever arrives can be checked. The prepared
+deposit's file list (`release/zenodo.json`) holds the four standard-tier archives (v0.9, v0.3, v0.8, v0.2), the image and
+`RELEASE.json`; the strict-tier archives are not on it (they are rebuilt from the archived configuration,
+`docs/rebuild.md`) and neither are the pool lists:
 
 | file | bytes | sha256 |
 |---|---:|---|
@@ -108,15 +119,6 @@ table is also what a request to the authors should yield, so that whatever arriv
 | `pool_gut-reads-adult-global-v0.2-strict.tsv` (6,235 sample ids) | 440,077 | `e20d399da81a7bf805885a421615d9fb53b13a92feba918d84f4f8309d9ee762` |
 | `heldout_healthy_gut-reads-adult-global-v0.2.tsv` (317 sample ids of the three held-out healthy cohorts) | 24,269 | `033dc67590bd77bcaa9730294d451ee0c4e5c86006566591cc2b1f078f578473` |
 
-```bash
-mkdir -p ~/checkgm_bundles && cd ~/checkgm_bundles
-# obtain gut-reads-adult-global-v0.2-lenient.tar.gz into this directory first: there is no public URL yet (see above)
-sha256sum -c <<< "ab6b82bdc62b72dcfa860ea2dbf0e7d6e750c8058723721c3b2e7f25415b5c0e  gut-reads-adult-global-v0.2-lenient.tar.gz"
-tar xzf gut-reads-adult-global-v0.2-lenient.tar.gz
-export CHECKGM_BUNDLES=~/checkgm_bundles     # bundle ids are looked up here; a directory path works without it
-checkgm bundles
-```
-
 **Released vs evaluation baselines.** After the evaluation, the released baselines were rebuilt from every eligible
 healthy adult ("released after evaluation; pooled"): assembly v0.9 adds the three held-out calibration cohorts (233
 adults) to v0.8; read v0.3 adds the three held-out cohorts (317) and the adult controls of the case/control studies (637;
@@ -130,91 +132,189 @@ families, 5.2 % read families).
 Earlier bundle versions (assembly v0.7 and below, reads v0.1) are superseded and should not be used. The pool lists
 hold public identifiers only (no measurements); `docs/bundle_format.md` describes them.
 
-## Five-minute example (read-based pipeline)
+## Quick start
 
-The example files live in the repository, so clone it first (the `pip install` above does not copy them):
+Both quick starts assume the package is installed, the released bundles are unpacked and `CHECKGM_BUNDLES` points at
+them. The pattern is the same for both pipelines: `assess` places the sample against the baseline of its own pipeline,
+and `score` computes the wellness index from what `assess` wrote.
+
+### Read-based: a MetaPhlAn 3.0.14 profile
+
+The input is a MetaPhlAn 3 profile made with MetaPhlAn 3.0.14 and the marker database `mpa_v30_CHOCOPhlAn_201901`
+(the measurement of curatedMetagenomicData 3; profiles from MetaPhlAn 4 or another database are not comparable with
+this baseline). The example profile lives in the repository, so run this from a clone's `checkgm/` directory:
 
 ```bash
-git clone -b checkgm https://github.com/khoa-yelo/Meta2.git && cd Meta2/checkgm
+checkgm assess --bundle gut-reads-adult-global-v0.3-lenient \
+    --input examples/synthetic_healthy_adult.txt --out example_report
+cat example_report/report.md
+checkgm score --assessed example_report --out example_report      # writes example_report/health_score.tsv
 ```
 
 `examples/synthetic_healthy_adult.txt` is a MetaPhlAn 3 profile in the exact output format, but of no real person: it
 was generated from the read-based bundle's own summary statistics (every basis species with prevalence at least 0.3,
-at its median abundance), so a reference-median profile can be shown without redistributing anyone's data.
-`examples/reads.tsv` gives its read count the way a merged table would need it (single-sample MetaPhlAn files carry the
-count in their header, as this one does, so the option is redundant here).
+at its median abundance), so a reference-median profile can be shown without redistributing anyone's data. `assess`
+takes the depth band from the profile's `#N reads processed` header line; for profiles without that line (merged
+tables), give the counts with `--reads-tsv` (two columns, sample and reads processed; `examples/reads.tsv` shows the
+format).
+
+Expected result: the sample is scored on the family, genus and species layers, in quality band `high` at 45 million
+reads, with 28, 56 and 102 features assessed and 186 score rows in total. On every layer the fraction of features
+outside the reference range is 0.000 and no layer shows a significant excess, as it must be for a profile sitting at
+the reference medians. No feature is listed as expected but missing: that call is made only for a feature carried by at
+least 97.5 % of healthy adults in the same depth band (the same 2.5 % tail that bounds the range), and the most widely
+carried family the synthetic profile lacks, Coprobacillaceae, is carried by 66 % of them. `score` reports a checkGM-WI
+of 0.331, at healthy percentile 25.5. `assess` takes about 16 s of wall time on one CPU core, nearly all of it loading
+the bundle; several profiles can be given to one `--input`. A real sample has a few features in the tails; the
+held-out healthy cohorts of `docs/validation.md` show what that looks like. If you have HUMAnN 3 tables for the same
+sample, add `--humann-genefamilies S_genefamilies.tsv --humann-pathabundance S_pathabundance.tsv` to score the KO and
+pathway layers as well.
+
+To start from raw reads instead, see [From raw reads](#from-raw-reads).
+
+### Assembly-based: MGnify v5 tables or the pipeline container
+
+The input is either the download folder of a MGnify pipeline v5 assembly analysis (one directory per analysis, named by
+its MGYA accession, holding the `*_annotations.gff.bgz`, `*_diamond.tsv.gz`, `*_kofam_hmm.tsv.gz` and related result
+files), or a *query directory* written by the assembly pipeline container (`docs/query_format.md`):
 
 ```bash
-checkgm assess --bundle gut-reads-adult-global-v0.2-lenient \
-    --input examples/synthetic_healthy_adult.txt --reads-tsv examples/reads.tsv --out example_report
-cat example_report/report.md
+checkgm assess --bundle gut-assembly-adult-global-v0.9-lenient --input MGYA00XXXXXX --out mgya_report
+cat mgya_report/report.md
+checkgm score --assessed mgya_report --out mgya_report            # writes mgya_report/health_score.tsv
 ```
 
-The bundle `gut-reads-adult-global-v0.2-lenient` must already be unpacked under `$CHECKGM_BUNDLES`, which the previous
-section explains how to arrange. The sample is then scored on the family, genus and species layers, in quality band
-`high` at 45 million reads, with 28, 56 and 102 features assessed and 186 score rows in total. On every layer the
-fraction of features outside the reference band is 0.000 and no layer shows a significant excess, as it must be for a
-profile sitting at the reference medians. No feature is listed as expected but missing: that call is made only for a
-feature carried by at least 97.5 % of healthy adults in the same depth band (the same 2.5 % tail that bounds the range),
-and the most widely carried family the synthetic profile lacks, Coprobacillaceae, is carried by 76 % of them
-(it was listed under the earlier 70 % rule). The whole command takes 16 s of wall time on one CPU core
-(`docs/validation.md`, section 6). A real sample has a
-few features in the tails; the held-out healthy cohorts of
-`docs/validation.md` show what that looks like. If you have HUMAnN 3 tables for the same sample, add
-`--humann-genefamilies S_genefamilies.tsv --humann-pathabundance S_pathabundance.tsv` to score the KO and pathway
-layers as well.
+Several analyses can be given to one `--input`; one analysis takes about 15 s, most of it loading the bundle. From raw reads, `checkgm end-to-end --pipeline assembly` runs the container, `assess` and
+`score` in one go ([From raw reads](#from-raw-reads)).
 
-Already have a MGnify v5 assembly analysis (the MGYA download folder)? Score it against the assembly-based bundle:
+`assess` works out what kind of input it was given from what the path holds (an assembly query directory, an MGnify v5
+analysis directory, a MetaPhlAn profile, or a directory `assess` itself wrote), so one command covers every entry
+point. Re-running it on its own output re-scores without repeating the normalization, which is how a sample is compared
+against a second baseline. Mistakes are reported as one line (`checkgm: ...`) with exit status 1: a bundle that cannot
+be found, a read-based bundle given to an assembly input or the other way round, a missing input file, or a file that
+is not a MetaPhlAn table.
 
-```bash
-checkgm assess --bundle gut-assembly-adult-global-v0.8-lenient --input MGYA00XXXXXX --out mgya_report
-```
+## Outputs
 
-Mistakes are reported as one line (`checkgm: ...`) with exit status 1: a bundle that cannot be found, a read-based bundle
-given to an assembly command or the other way round, a missing input file, or a file that is not a MetaPhlAn table.
+`checkgm assess` writes to `--out`:
+
+| file | content |
+|---|---|
+| `report.md` | human-readable summary: fraction outside the range per layer, samples with a significant excess, landscape position, the ten most extreme features per sample (taxa with their name next to the NCBI taxid), expected-but-missing features by name |
+| `scores.parquet` | one row per sample × layer × feature: `value`, `percentile`, `call`, `call_fdr`, `p_two_sided`, `fdr_q`, `band` |
+| `summaries.tsv` | one row per sample × layer: `n_assessed`, `n_low_raw`, `n_high_raw`, `n_missing`, `frac_outside_raw` (checkGM-FO), `excess_outside_p`, `excess_outside_q` (Benjamini–Hochberg across samples within a layer), landscape coordinates, quality band, bundle id |
+| `rejections.tsv` | samples not scored: `reason_code` is `NOT_NORMALIZED` (a normalization floor failed) or `NO_MATCHING_REFERENCE` (body site or depth band without a reference); the `detail` column names the floor, for example `EMPTY_PROFILE`, `LOW_MAPPED_FRACTION` or `BELOW_MIN_ASSEMBLY_QUALITY` |
+| `qc.tsv`, `normalized/` | the normalized tables that were scored |
+| `sample_meta.json` | which measurement each normalized sample came from and which bundle normalized it, so that a re-assessment can both refuse a bundle of the wrong kind and warn when the tables are scored against a different bundle than the one they were centred on |
+| `figures/` | one range-report PNG per sample, when matplotlib is installed |
+
+`checkgm score` adds `health_score.tsv`: one row per sample with `score` (checkGM-WI), `healthy_percentile`,
+`n_features_present`, `n_features_absent` and `top_features`. The columns of `scores.parquet`, `summaries.tsv` and
+`rejections.tsv` are given in full in `docs/cli.md`.
+
+**Calls.** Each feature of a sample gets one call, written in the `call` column of `scores.parquet`. The paper and its
+figures use the names in the first column:
+
+| name in the paper | `call` value | meaning |
+|---|---|---|
+| below range | `low` | detected, below the 2.5th percentile of the reference |
+| within range | `within` | detected, inside the central 95 % range |
+| above range | `high` | detected, above the 97.5th percentile |
+| missing: unexpected | `expected_but_missing` | not detected, although at least 97.5 % of the reference adults of the sample's depth band carry the feature; counted in `n_missing` |
+| missing: expected | no row | not detected, and carried by fewer than 97.5 % of the reference; absence is unremarkable and is not reported |
+| (not assessed) | `not_assessable` | the bundle has no percentiles for the feature, or the value is under the detection floor |
+
+**checkGM-FO (fraction outside)** is `frac_outside_raw` in `summaries.tsv`: per layer, the features called `low` or
+`high` divided by the features assessed. Missing features are never counted in it. A healthy adult sample measured
+like the reference has about 5 % of its features outside the 2.5–97.5 percentile range. The held-out healthy cohorts
+used for validation sit between 2 % and 13 % on the taxonomy and gene layers, most of them between 3 % and 8 %, and far
+lower on the module layer, where the three cohorts run from 0.2 % to 0.9 % (`docs/validation.md`, section 2). The
+sample-level excess test (`excess_outside_q ≤ 0.05`) is the primary statement. Percentiles are the robust quantity;
+individual low/high calls are descriptive and less reproducible between re-measurements of the same reads than
+percentiles are.
+
+**checkGM-WI (wellness index)** is `score` in `health_score.tsv`: minus the decision function of an L1-penalised
+logistic regression over reference percentiles, so that higher is healthier. One model ships per pipeline (read:
+103 features; assembly: 855 features) and the one matching the assessment's baseline is applied; the package applies
+the models and fits neither. The index is reported with `healthy_percentile`, the percent of healthy and control
+samples of the evaluation that score lower (read pipeline: 4,776 samples of 20 studies; assembly pipeline: 887 controls
+of 11 case/control studies, with no healthy-only cohort, so it is less certain there). It is not a probability of
+disease: whole studies differ, so a low percentile can reflect the study as well as the sample, and it holds for
+samples new to the model, not for samples of its training studies. `checkgm score --assessed DIR --out DIR --explain
+SAMPLE` prints the per-feature contributions for one sample. It is a research instrument, not a diagnostic.
+
+## Commands
+
+Five commands cover the whole workflow for one sample, and a sixth, `compare`, compares groups of assessed samples;
+`checkgm <command> --help` documents every argument:
+
+| command | what it does |
+|---|---|
+| `setup` | downloads the reference baselines (`setup bundles`), or a pipeline's reference databases (`setup db`) |
+| `profile` | runs a measurement pipeline on raw reads: assembly, or MetaPhlAn 3 |
+| `assess` | places a sample against its baseline: percentiles, calls, report and figure |
+| `score` | checkGM-WI and its healthy percentile, computed from an `assess` output |
+| `end-to-end` | `profile`, then `assess`, then `score`, under one output directory |
+| `compare` | compares two groups of assessed samples feature by feature, in percentile points of the reference, with a stratified rank test (see [Comparing two groups](#comparing-two-groups)) |
+
+`checkgm bundles` lists the installed bundles. Both commands that can start a very large or very long job (`setup db`,
+`profile`) check their prerequisites first and take `--dry-run`, so the size of a 90 GB download or the exact pipeline
+invocation can be seen before committing to it.
+
+The stages these are built from stay available under their own names (`normalize`, `import-mgnify`, `import-metaphlan`,
+`score-normalized`, `run-normalize`, `run-mgnify`, `run-metaphlan`) and are unchanged; the paper's methods refer to
+them. One rename matters: `score` now means the health score, and what `score` used to do is `assess`, or
+`score-normalized` for the stage on its own. Passing the old flags to `score` prints that redirect.
 
 ## From raw reads
 
-- **Read-based pipeline:** `container/checkgm_read.def` builds an Apptainer image with MetaPhlAn 3.0.14, Bowtie2 and
-  checkGM (`cd container && apptainer build checkgm_read.sif checkgm_read.def`). `container/fetch_dbs_read.sh` fetches
-  the marker database (0.4 GB download, about 3 GB with the index; the archive's md5 is pinned in the script);
-  `container/run_read.sh` runs profile, normalize and score for one sample. Both mates are given to MetaPhlAn as
-  unpaired reads and there is no read QC step, which is how the reference profiles were produced.
-- **Assembly-based pipeline:** `container/checkgm_assembly.def` (image `checkgm_assembly.sif`, see the table above; build with
-  `cd container && apptainer build checkgm_assembly.sif checkgm_assembly.def`) pins the MGnify v5 tool versions.
-  `container/fetch_dbs_assembly.sh` and `unpack_dbs.sh` fetch the reference databases, downloaded once: about 90 GB over
-  the wire and 170 GB on disk, which `checkgm setup db --pipeline assembly --dry-run` prints before transferring
-  anything. `container/run_assembly.sh` goes from reads to a *query directory* (`docs/query_format.md`), which
-  `checkgm assess --input` turns into a report. `checkgm profile --pipeline assembly` runs this for you and checks the
-  image and databases are present first; `checkgm end-to-end` continues straight into the assessment and the score.
-  Assembly needs roughly 16 CPUs and 128 GB of memory per sample.
+Measuring a sample from raw reads needs Apptainer (or Singularity), the pipeline's image and its reference databases.
+The recipes and run scripts are in `container/` of the repository, which `pip install` does not copy: work from a clone,
+or set `CHECKGM_CONTAINER=/path/to/checkgm/container`.
+
+- **Read-based pipeline.** The image is not distributed; it is built from its recipe, which pins MetaPhlAn 3.0.14 and
+  Bowtie2 and installs checkGM:
+
+  ```bash
+  cd container && apptainer build checkgm_read.sif checkgm_read.def
+  checkgm setup db --pipeline read --dest /data/checkgm_dbs/read --dry-run     # 0.4 GB download, about 3 GB on disk
+  checkgm setup db --pipeline read --dest /data/checkgm_dbs/read
+  checkgm end-to-end --pipeline read --bundle gut-reads-adult-global-v0.3-lenient --sample S1 \
+      --r1 S1_1.fastq.gz --r2 S1_2.fastq.gz --dbs /data/checkgm_dbs/read \
+      --image container/checkgm_read.sif --out S1_run
+  ```
+
+  `setup db` runs `container/fetch_dbs_read.sh`, which fetches the marker database `mpa_v30_CHOCOPhlAn_201901` (the
+  archive's md5 is pinned in the script) and builds the Bowtie2 index, so `bowtie2-build` has to be on the PATH of the
+  host that runs it. Both mates are given to MetaPhlAn as unpaired reads and there is no read QC step, which is how the
+  reference profiles were produced. `container/run_read.sh` is the script the image runs (profile, normalize and score
+  for one sample).
+- **Assembly-based pipeline.** The image is distributed as `checkgm_assembly.sif` with the bundles (checksum in the
+  table above; not public yet, see [Get a reference bundle](#get-a-reference-bundle)); it can also be built from its
+  recipe, which pins the MGnify v5 tool versions:
+
+  ```bash
+  cd container && apptainer build checkgm_assembly.sif checkgm_assembly.def   # only if the image was not obtained
+  checkgm setup db --pipeline assembly --dest /data/checkgm_dbs/assembly --dry-run   # about 90 GB download, 170 GB on disk
+  checkgm setup db --pipeline assembly --dest /data/checkgm_dbs/assembly
+  checkgm end-to-end --pipeline assembly --bundle gut-assembly-adult-global-v0.9-lenient --sample S1 \
+      --r1 S1_1.fastq.gz --r2 S1_2.fastq.gz --dbs /data/checkgm_dbs/assembly \
+      --image /path/to/checkgm_assembly.sif --threads 16 --mem-gb 128 --out S1_run
+  ```
+
+  `setup db` runs `container/fetch_dbs_assembly.sh` and `unpack_dbs.sh`; the databases are downloaded once and the
+  fetch is resumable. `container/run_assembly.sh`, the script the image runs, goes from reads (or from `--contigs`) to
+  a *query directory* (`docs/query_format.md`), which `checkgm assess --input` turns into a report. Assembly needs
+  roughly 16 CPUs and 128 GB of memory per sample.
+- `checkgm end-to-end` writes `OUT/profile`, `OUT/assessed` and `OUT/health_score.tsv`; `--dry-run` prints the
+  `apptainer run` command without starting it. `checkgm profile` runs the measurement alone, and its output (a
+  MetaPhlAn profile `OUT/<sample>.txt`, or `OUT/query`) is what `checkgm assess --input` takes. `--image` and `--dbs`
+  default to the image named `checkgm_assembly.sif` or `checkgm_read.sif` in a directory listed in `$CHECKGM_IMAGES`, and to
+  `$CHECKGM_DBS`.
 - **Scoring-only image:** `container/Dockerfile` installs just the package, and is built from this directory with
   `podman build -t checkgm:0.8.2 -f container/Dockerfile .` (the tag has to be lowercase, which both podman and docker
   insist on). Its entrypoint is the installed `checkgm` console script, so `podman run checkgm:0.8.2 --help` prints
   the command list.
-
-## Reading a report
-
-`checkgm score` and the `run-*` commands write to `--out`:
-
-| file | content |
-|---|---|
-| `report.md` | human-readable summary: fraction outside the band per layer, samples with a significant excess, landscape position, the ten most extreme features per sample (taxa with their name next to the NCBI taxid), expected-but-missing features by name |
-| `scores.parquet` | one row per sample × layer × feature: `value`, `percentile`, `call` (`within`/`low`/`high`/`expected_but_missing`/`not_assessable`), `call_fdr`, `p_two_sided`, `fdr_q`, `band` |
-| `summaries.tsv` | one row per sample × layer: `n_assessed`, `n_low_raw`, `n_high_raw`, `n_missing`, `frac_outside_raw`, `excess_outside_p`, `excess_outside_q` (Benjamini–Hochberg across samples within a layer), landscape coordinates, quality band, bundle id |
-| `rejections.tsv` | samples not scored: `reason_code` is `NOT_NORMALIZED` (a normalization floor failed) or `NO_MATCHING_REFERENCE` (body site or depth band without a reference); the `detail` column names the floor, for example `EMPTY_PROFILE`, `LOW_MAPPED_FRACTION` or `BELOW_MIN_ASSEMBLY_QUALITY` |
-| `qc.tsv`, `normalized/` | the normalized tables that were scored (written by the import step) |
-| `sample_meta.json` | which measurement each normalized sample came from and which bundle normalized it, so that `score` can both refuse a bundle of the wrong kind and warn when the tables are scored against a different bundle than the one they were centred on. The import and `run-*` commands write those two fields alone, as `{"S1": {"pipeline": "metaphlan", "bundle_id": "gut-reads-adult-global-v0.2-lenient"}}`; `checkgm normalize` stamps the bundle id onto a query directory's whole `sample.json` entry instead, so anything beyond the two fields is there because that file carried it |
-
-The table covers the files a reader will open, and the columns of `scores.parquet`, `summaries.tsv` and `rejections.tsv`
-are given in full in `docs/cli.md`.
-
-How to read it: a healthy adult sample measured like the reference has about 5 % of its features outside the 2.5–97.5
-percentile band. The held-out healthy cohorts used for validation sit between 2 % and 13 % on the taxonomy and gene
-layers, most of them between 3 % and 8 %, and far lower on the module layer, where the three cohorts run from 0.2 % to
-0.9 % (`docs/validation.md`, section 2). The sample-level excess test (`excess_outside_q ≤ 0.05`) is the
-primary statement. Percentiles are the robust quantity; individual low/high calls are descriptive and less reproducible
-between re-measurements of the same reads than percentiles are.
 
 ## Comparing two groups
 
@@ -296,7 +396,10 @@ donor cohort are held out together (`docs/validation.md` section 2).
 
 ## Documentation
 
-- `docs/cli.md` — every subcommand, its arguments, outputs and exit status
+- `docs/cli.md` — the stage commands (`normalize`, `import-mgnify`, `import-metaphlan`, `run-*` and the scoring stage,
+  which that file still calls `checkgm score` and which is now `score-normalized`), the columns of their outputs and
+  the exit status; `setup`, `profile`, `assess`, `score`, `compare` and `end-to-end` are documented by `--help` and by
+  this README
 - `docs/query_format.md` — the per-sample query directory any assembly pipeline can produce
 - `docs/bundle_format.md` — manifest fields, `features/*.parquet` columns, `normalization/`
 - `docs/rebuild.md` — how a baseline is rebuilt
@@ -328,8 +431,8 @@ donor cohort are held out together (`docs/validation.md` section 2).
 - The early example profile `checkgm/examples/CosteaPI_2017_alien2-11-0-0.txt` (a public curatedMetagenomicData 3 profile,
   commits `97cba6b`, `92c85ce`) stays in the history of branch `checkgm` by the owner's decision of 2026-10-02 (`CHANGELOG.md`);
   the example shipped since 0.8.0 is synthetic.
-- Tests: `pip install -e ".[test]" && pytest` (174 tests, about 145 s). CI runs them on Python 3.10 and 3.12
-  (`.github/workflows/test.yml` at the repository root).
+- Tests: `pip install -e ".[test]" && pytest` (177 tests, about two minutes). CI runs them on Python 3.10 and 3.12,
+  with and without matplotlib (`.github/workflows/test.yml` at the repository root).
 - `scripts/viz2/`, `scripts/viz_final/`, `scripts/nohadza/` and `scripts/viz/` are dated snapshots of the project
   workspace's figure scripts and are not edited here, the workspace copy being the authority. They keep the absolute
   paths of the workspace and need its results, bundles and environments to run. `scripts/viz2/`, `scripts/viz_final/`
