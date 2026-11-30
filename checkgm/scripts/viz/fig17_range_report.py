@@ -2,11 +2,11 @@
 Example: the C. difficile infection case MGYA00694698 (assembly pipeline), scored against the baseline rebuilt without its
 study. Each row is one feature: the grey bar is the healthy range (2.5th–97.5th percentile of healthy adults; darker
 inner bar 25th–75th; tick = median; thin line 1st–99th), on an axis of fold difference from the typical (median) healthy
-adult. Families: difference in centred log-ratio (log2 units); gene families (KEGG orthologs): log2 ratio of copies per
+adult. Genera: difference in centred log-ratio (log2 units); gene families (KEGG orthologs): log2 ratio of copies per
 genome, against healthy adults of the same assembly-size class. The dot is the sample (blue below, orange above, grey
 within the range; open ring at the left edge = expected but absent). Right column: fold difference and percentile.
-Rows: the families below the range in at least a quarter of the study's cases, Enterobacteriaceae (expected to rise in
-this infection), two typical families within the range and one expected-but-missing family; KOs out of range here and in
+Rows: the genera below the range in at least a quarter of the study's cases, Escherichia (expected to rise in
+this infection), two typical genera within the range and one expected-but-missing genus; KOs out of range here and in
 at least a quarter of the cases."""
 import os, sys, gzip
 import numpy as np, pandas as pd
@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import tokens as T, example_case as EC
 
 P = T.P; LN2 = np.log(2); XL = (-7.5, 5.5)
-FAM = ["Lachnospiraceae", "Oscillospiraceae", "Butyricicoccaceae", "Eubacteriaceae", "Erysipelotrichaceae", "Bifidobacteriaceae", "Bacteroidaceae", "Enterobacteriaceae"]
+FAM = ["Blautia", "Agathobacter", "Dorea", "Faecalibacterium", "Alistipes", "Bifidobacterium", "Bacteroides", "Escherichia"]
 KOS = ["K20707", "K01879", "K00205", "K07084", "K01006", "K03088"]
 
 
@@ -30,7 +30,7 @@ def rows():
     sc = pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet", filters=[("analysis_id", "==", EC.CASE)])
     band = sc.band.iloc[0]; ref_f = EC.reference(); ref_k = pd.read_parquet(f"{EC.BUNDLE}/features/ko_eggnog.parquet").set_index("feature_id")
     names = EC.names(); inv = {v: k for k, v in names.items()}; out = []
-    fam = sc[sc.layer == "taxonomy_family"].set_index("feature_id")
+    fam = sc[sc.layer == "taxonomy_genus"].set_index("feature_id")
     miss = fam[fam.call == "expected_but_missing"].index.tolist()
     prev = ref_f[[c for c in ref_f.columns if c.startswith("prevalence_band_")]].max(axis=1)
     within = [names.get(i, i) for i in prev.reindex(fam.index[fam.call == "within"]).sort_values(ascending=False).index[:2]]
@@ -39,7 +39,7 @@ def rows():
         fid = inv.get(n, n); r = ref_f.loc[fid]; q = {k: r[f"p{k}"] for k in ["1", "2_5", "25", "50", "75", "97_5", "99"]}
         row = fam.loc[fid] if fid in fam.index else None
         v = None if row is None or pd.isna(row["value"]) else (row["value"] - q["50"]) / LN2
-        out.append({"group": "Bacterial families", "label": n, "lo99": (q["1"] - q["50"]) / LN2, "lo": (q["2_5"] - q["50"]) / LN2, "q1": (q["25"] - q["50"]) / LN2, "q3": (q["75"] - q["50"]) / LN2,
+        out.append({"group": "Bacterial genera", "label": n, "lo99": (q["1"] - q["50"]) / LN2, "lo": (q["2_5"] - q["50"]) / LN2, "q1": (q["25"] - q["50"]) / LN2, "q3": (q["75"] - q["50"]) / LN2,
                     "hi": (q["97_5"] - q["50"]) / LN2, "hi99": (q["99"] - q["50"]) / LN2, "x": v, "pct": None if row is None else row["percentile"], "call": "absent" if row is None or row["call"] == "expected_but_missing" else row["call"]})
     ko = sc[sc.layer == "ko_eggnog"].set_index("feature_id"); kn = ko_names()
     for k in KOS:

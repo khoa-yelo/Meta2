@@ -13,7 +13,7 @@ BUNDLE = bundle_A("lenient", loso=STUDY, root=os.path.join(T.P, "work", "s8", "r
 
 
 def reference():
-    return pd.read_parquet(os.path.join(BUNDLE, "features", "taxonomy_family.parquet")).set_index("feature_id")
+    return pd.read_parquet(os.path.join(BUNDLE, "features", "taxonomy_genus.parquet")).set_index("feature_id")
 
 
 def leaves(ref=None):
@@ -31,7 +31,7 @@ def case_families(case=CASE):
     """One row per leaf family for the case: percentile, call ('within', 'low', 'high', 'expected_but_missing' or
     'unscored' when the family is neither detected nor expected), name."""
     sc = pd.read_parquet(os.path.join(T.P, "work", "s8", "scores", f"{STUDY}.parquet"),
-                         filters=[("analysis_id", "==", case), ("layer", "==", "taxonomy_family")]).set_index("feature_id")
+                         filters=[("analysis_id", "==", case), ("layer", "==", "taxonomy_genus")]).set_index("feature_id")
     lv = leaves(); nm = names()
     d = pd.DataFrame({"percentile": sc["percentile"].reindex(lv), "call": sc["call"].reindex(lv).fillna("unscored")})
     d["name"] = [nm.get(i, i) for i in d.index]
@@ -78,14 +78,14 @@ def write_table(out=None):
     rows = []
     for layer, r in layer_counts().iterrows():
         rows.append({"table": "layer_counts_all_assessed", "sample": CASE, "layer": layer, "feature_id": "", "name": "", "n_assessed": r["n_assessed"], "n_outside": r["n_outside"], "frac_outside": round(r["frac_outside_raw"], 4), "n_missing": r["n_missing"], "n_low": "", "n_high": "", "share_cases_low": "", "share_cases_high": ""})
-    c = counts(); rows.append({"table": "leaf_families_232", "sample": CASE, "layer": "taxonomy_family", "feature_id": "", "name": "", "n_assessed": c["n_assessed"], "n_outside": c["n_outside"], "frac_outside": round(c["frac_outside"], 4), "n_missing": c["n_missing"], "n_low": c["n_low"], "n_high": c["n_high"], "share_cases_low": "", "share_cases_high": ""})
+    c = counts(); rows.append({"table": "leaf_genera_232", "sample": CASE, "layer": "taxonomy_genus", "feature_id": "", "name": "", "n_assessed": c["n_assessed"], "n_outside": c["n_outside"], "frac_outside": round(c["frac_outside"], 4), "n_missing": c["n_missing"], "n_low": c["n_low"], "n_high": c["n_high"], "share_cases_low": "", "share_cases_high": ""})
     inv = pd.read_parquet(os.path.join(T.P, "work", "s0", "inventory.parquet"), columns=["analysis_id", "study_bioproject", "cur_Health_status_group", "is_primary_analysis"]).set_index("analysis_id")
-    sc = pd.read_parquet(os.path.join(T.P, "work", "s8", "scores", f"{STUDY}.parquet"), filters=[("layer", "==", "taxonomy_family")])
+    sc = pd.read_parquet(os.path.join(T.P, "work", "s8", "scores", f"{STUDY}.parquet"), filters=[("layer", "==", "taxonomy_genus")])
     cases = [a for a in sc["analysis_id"].unique() if inv.loc[a, "study_bioproject"] == STUDY and inv.loc[a, "cur_Health_status_group"] == "Diseased" and inv.loc[a, "is_primary_analysis"]]
     sc = sc[sc["analysis_id"].isin(cases) & sc["feature_id"].isin(leaves())]; nm = names(); one = case_families()
     fr = sc.assign(lo=sc["call"] == "low", hi=sc["call"] == "high").groupby("feature_id")[["lo", "hi"]].mean()
     for fid, r in fr[(fr["lo"] >= 0.25) | (fr["hi"] >= 0.25)].sort_values("lo", ascending=False).iterrows():
-        rows.append({"table": f"family_share_of_{len(cases)}_cases", "sample": CASE, "layer": "taxonomy_family", "feature_id": fid, "name": nm.get(fid, fid), "n_assessed": "", "n_outside": "", "frac_outside": "", "n_missing": "", "n_low": "", "n_high": "", "share_cases_low": round(r["lo"], 3), "share_cases_high": round(r["hi"], 3), "case_call": one["call"].get(fid, ""), "case_percentile": round(one["percentile"].get(fid, float("nan")), 1)})
+        rows.append({"table": f"family_share_of_{len(cases)}_cases", "sample": CASE, "layer": "taxonomy_genus", "feature_id": fid, "name": nm.get(fid, fid), "n_assessed": "", "n_outside": "", "frac_outside": "", "n_missing": "", "n_low": "", "n_high": "", "share_cases_low": round(r["lo"], 3), "share_cases_high": round(r["hi"], 3), "case_call": one["call"].get(fid, ""), "case_percentile": round(one["percentile"].get(fid, float("nan")), 1)})
     df = pd.DataFrame(rows)
     with open(out, "w") as f:
         f.write(f"# Worked example {CASE} (study {STUDY}, C. difficile infection), scored against the assembly baseline rebuilt without {STUDY} (work/s8/scores). Written by scripts/viz/example_case.py.\n")

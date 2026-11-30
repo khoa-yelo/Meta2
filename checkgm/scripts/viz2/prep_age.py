@@ -26,7 +26,7 @@ P = (os.environ.get("CHECKGM_PROJECT") or "/home/classes/bios/270/khoa/meta2/pro
 OUT = os.environ.get("CHECKGM_FIGDATA") or f"{P}/figures/v2/data"
 BB = f"{P}/refs/gut-reads-adult-global-v0.2-lenient"
 MIN_PREV, MIN_SHIFT, Q = 0.3, 2.0, 0.05
-LAYERS = {"taxonomy_family": "Family", "taxonomy_genus": "Genus", "taxonomy_species": "Species"}
+LAYERS = {"taxonomy_genus": "Family", "taxonomy_genus": "Genus", "taxonomy_species": "Species"}
 sys.path.insert(0, f"{P}/scripts"); import s19_age_signature as S19   # noqa: E402  (the cohort rule, not restated)
 
 C = S19.cohort()

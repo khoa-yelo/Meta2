@@ -41,6 +41,8 @@ CDI = "PRJEB26165"; HADZA = "PRJEB49206"; MIN_PREV = 0.5; MIN_GRP = 5
 # functional feature absent as in reference left out), the rows drawn and their calls all follow the 0.975 rule, and
 # n_missing in the breakdowns is recounted. (Re-picked; the 0.70 outputs are in figures/v2/data_premissing975/.)
 sys.path.insert(0, f"{P}/scripts/viz_final"); import calls as CL
+CDI_ROWS = os.environ.get("SEL_CDI_ROWS", "q"); assert CDI_ROWS in ("q", "auroc"), CDI_ROWS
+VQ = pd.read_csv(f"{P}/figures/final/data/figS2_volcano.csv", dtype={"feature_id": str})
 BOF = {"cdi": lambda s_: CL.bundle_s8(CDI)}
 BOF["crc"] = BOF["ibd"] = BOF["age"] = CL.reads_bundle_of(pd.read_parquet(f"{P}/work/s12/B/meta.parquet").drop_duplicates("sample"))
 BOF["hadza"] = CL.assembly_bundle_of(pd.read_parquet(f"{P}/work/s12/A/meta.parquet").drop_duplicates("sample"))
@@ -122,6 +124,22 @@ def select(X, meta, layer, bundle, k, panel, block):
     top = S.head(k).copy()
     # row order: B-lower rows first (top of the panel), then B-higher; strongest first within each
     top = top.assign(_d=(top.direction == "higher").astype(int)).sort_values(["_d", "strength"], ascending=[True, False])
+    if panel == "cdi" and layer == "taxonomy_genus" and block != "genera" and CDI_ROWS == "q":   # not the auxiliary genus ranking
+        # C. difficile genus rows by the cohort test (2026-10-30; scripts/viz2/prep.py CDI_ROWS): among genera shifted
+        # by >= 10 percentile points, those with the smallest Mann-Whitney BH q (figures/final/data/figS2_volcano.csv);
+        # `rank` is then the q rank, so the drawn top k (figures.R) are the k smallest q; rows lower in cases first,
+        # then higher, each by q. SEL_CDI_ROWS=auroc restores the |AUROC - 0.5| rows. sel_ranking.csv is unchanged.
+        V = VQ[VQ.layer == layer].set_index("feature_id")
+        Vs = V[V["shift"].abs() >= 10].sort_values(["q"], kind="stable")
+        Vs = Vs.loc[sorted(Vs.index, key=lambda f: (Vs.q[f], f))]
+        cand = [f for f in Vs.index if f in set(S.feature_id)]
+        assert cand[:k] == list(Vs.index[:k]), "a test-selected family is not eligible here"
+        top = S.set_index("feature_id").loc[cand[:k]].reset_index()
+        chk = top.median_shift.to_numpy() - V.loc[top.feature_id, "shift"].to_numpy()
+        assert np.abs(chk).max() < 1e-6, chk                            # the same percentiles, undetected = 0th
+        top["rank"] = np.arange(1, len(top) + 1); top["q"] = V.loc[top.feature_id, "q"].to_numpy()
+        top["_s"] = top.median_shift.abs()
+        top = top.assign(_d=(top.median_shift > 0).astype(int)).sort_values(["_d", "q", "feature_id"])
     top["order"] = np.arange(1, len(top) + 1)                           # 1 = top row
     top = top.drop(columns=["_s", "_d"]).assign(panel=panel, layer=layer, block=block, n_eligible=len(feats))
     per = X[X.feature_id.isin(set(top.feature_id))].merge(meta, on="sample")
@@ -163,14 +181,14 @@ def run(panel, Xs, meta, specs):
 # ---- C. difficile: s8 leave-one-study-out scores, primary analyses, 56 cases vs 14 controls (as prep.py)
 inv = pd.read_parquet(f"{P}/work/s0/inventory.parquet", columns=["analysis_id", "cur_Health_status_group", "is_primary_analysis"]).set_index("analysis_id")
 sc = pd.read_parquet(f"{P}/work/s8/scores/{CDI}.parquet", columns=["analysis_id", "layer", "feature_id", "band", "percentile", "call"],
-                     filters=[("layer", "in", ["taxonomy_family", "ko_eggnog"])]).rename(columns={"analysis_id": "sample"})
+                     filters=[("layer", "in", ["taxonomy_genus", "ko_eggnog"])]).rename(columns={"analysis_id": "sample"})
 ids = sc["sample"].unique()
 mc = pd.DataFrame({"sample": ids}); mc = mc[mc["sample"].map(inv.is_primary_analysis).astype(bool)]
 mc["group"] = mc["sample"].map(inv.cur_Health_status_group).map({"Diseased": "C. difficile cases", "Healthy": "controls", "Control": "controls"})
 mc = mc.dropna(subset=["group"]).assign(study=CDI); mc["grp"] = np.where(mc.group == "controls", "A", "B")
 assert mc.grp.value_counts().to_dict() == {"B": 56, "A": 14}, mc.grp.value_counts()
-run("cdi", {l: sc[sc.layer == l] for l in ["taxonomy_family", "ko_eggnog"]}, mc,
-    [("taxonomy_family", BA, 8, "bacterial families"), ("ko_eggnog", BA, 4, "gene families")])
+run("cdi", {l: sc[sc.layer == l] for l in ["taxonomy_genus", "ko_eggnog"]}, mc,
+    [("taxonomy_genus", BA, 8, "bacterial genera"), ("ko_eggnog", BA, 4, "gene families")])
 
 # ---- colorectal cancer: the nine read-pipeline cohorts, s12 out-of-sample scores (as prep.py's f3_range_crc_samples)
 mB = pd.read_parquet(f"{P}/work/s12/B/meta.parquet")
@@ -187,8 +205,8 @@ def load_prev(dset, samples, layer, bundle):   # only features that can pass the
     pv = prevalent(bundle, layer); keep = [f for f, v in pv.items() if v >= MIN_PREV]
     return dset.to_table(columns=["sample", "feature_id", "band", "percentile", "call"],
                          filter=(ds.field("layer") == layer) & ds.field("sample").isin(list(samples)) & ds.field("feature_id").isin(keep)).to_pandas()
-run("crc", {"taxonomy_family": load(DB, mr["sample"], "taxonomy_family"), "ko_humann": load_prev(DB, mr["sample"], "ko_humann", BB)}, mr,
-    [("taxonomy_family", BB, 6, "bacterial families"), ("ko_humann", BB, 6, "gene families")])
+run("crc", {"taxonomy_genus": load(DB, mr["sample"], "taxonomy_genus"), "ko_humann": load_prev(DB, mr["sample"], "ko_humann", BB)}, mr,
+    [("taxonomy_genus", BB, 6, "bacterial genera"), ("ko_humann", BB, 6, "gene families")])
 # Fig. 3a's colorectal breakdown of every assessed gene family, computed as prep.py computes f3_breakdown_crc.csv (the
 # same s12 summaries, the same three groups) but for ko_humann instead of pathway_humann
 _sB = CL.summaries975(pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet", filters=[("layer", "==", "ko_humann")]), _ebmB(["ko_humann"]), BOF["crc"])
@@ -214,9 +232,34 @@ hz_ = mA[ok_ & (mA.study == HADZA) & (mA.country == "Tanzania")]
 # PRJEB26165, which are reference adults scored out of sample like the rest (excluding them as well gives 1,795)
 ot_ = mA[ok_ & (mA.study != HADZA)]
 assert ot_.study.eq(CDI).sum() == 14
+# one sample per individual, as prep.py does for f5_frac.csv: cur_Subject_ID is the curated per-person key, and a
+# study that left it blank or filled it with a timepoint label identifies nobody, so those samples are kept
+_PH = {"", "baseline", "NA", "na", "unknown", "none"}
+_sj = pd.read_parquet(f"{P}/work/s0/inventory.parquet", columns=["analysis_id", "cur_Subject_ID"]).drop_duplicates("analysis_id").set_index("analysis_id").cur_Subject_ID
+# PRJEB49206 is longitudinal and its curated field holds a per-specimen id, so the person comes from qiita study
+# 11358's host_subject_id (Tanzania) or the fefifo_<participant>_<timepoint> alias (US).  See staging/qiita/README.md.
+_QI = pd.read_csv(f"{P}/staging/qiita/qiita_11358_sample_information.txt", sep="\t", dtype=str,
+                  low_memory=False).drop_duplicates("sample_name").set_index("sample_name").host_subject_id
+
+
+def _subject_key(samples, raw_map):
+    raw = pd.Series(list(samples), index=list(samples)).map(raw_map).fillna("")
+    key = raw.where(~raw.str.startswith("qiita_sid_11358:"),
+                    raw.str.replace("^qiita_sid_11358:", "", regex=True).map(_QI).fillna(""))
+    return key.where(~raw.str.startswith("fefifo_"), raw.str.extract(r"^(fefifo_\d+)", expand=False)).fillna("")
+def _one_per(df, label):
+    t = df.assign(subj=_subject_key(df["sample"], _sj).to_numpy())
+    nm = ~t.subj.isin(_PH)
+    keep = set(t.loc[~nm, "sample"]) | set(t[nm].sort_values("sample").groupby(["study", "subj"])["sample"].first())
+    print(f"  sel {label}: {len(df)} -> {len(keep)} after one-per-individual")
+    return df[df["sample"].isin(keep)]
+
+
+ot_ = _one_per(ot_, "hadza comparison")
+hz_ = _one_per(hz_, "hadza")
 mh = pd.concat([hz_.assign(group="Hadza (Tanzania)", grp="B"), ot_.assign(group="Other baseline studies", grp="A")])
 mh = mh[["sample", "study", "group", "grp"]].rename(columns={"study": "src_study"}).assign(study="Hadza vs other adults")
-assert mh.grp.value_counts().to_dict() == {"B": 350, "A": 1809}, mh.grp.value_counts()
+assert mh.grp.value_counts().to_dict() == {"B": 169, "A": 1669}, mh.grp.value_counts()
 DA = ds.dataset(f"{P}/work/s12/A/oos_scores.parquet")
 K_H = int(os.environ.get("SEL_K_HADZA_KO", "3"))
 run("hadza", {l: load_prev(DA, mh["sample"], l, BA) for l in ["taxonomy_genus", "ko_eggnog"]}, mh,
@@ -238,14 +281,14 @@ run("age", {"taxonomy_genus": load(DB, ma["sample"], "taxonomy_genus")}, ma, [("
 mi = mB[(mB.role == "case_control") & (mB.study == "HMP_2019")][["sample", "study", "is_healthy"]].drop_duplicates("sample").copy()
 mi["group"] = np.where(mi.is_healthy, "controls", "IBD patients"); mi["grp"] = np.where(mi.is_healthy, "A", "B"); mi = mi.drop(columns="is_healthy")
 assert mi.grp.value_counts().to_dict() == {"B": 62, "A": 20}, mi.grp.value_counts()
-run("ibd", {"taxonomy_family": load(DB, mi["sample"], "taxonomy_family"), "ko_humann": load_prev(DB, mi["sample"], "ko_humann", BB)}, mi,
-    [("taxonomy_family", BB, 6, "bacterial families"), ("ko_humann", BB, 6, "gene families")])
+run("ibd", {"taxonomy_genus": load(DB, mi["sample"], "taxonomy_genus"), "ko_humann": load_prev(DB, mi["sample"], "ko_humann", BB)}, mi,
+    [("taxonomy_genus", BB, 6, "bacterial genera"), ("ko_humann", BB, 6, "gene families")])
 # Fig. 3a breakdown, computed as sel_breakdown_crc_ko.csv (and prep.py's f3_breakdown_crc.csv for families) from the s12
 # summaries: per sample the share of assessed + missing features in each call, averaged over a group's samples
-_sI = CL.summaries975(pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet", filters=[("layer", "in", ["taxonomy_family", "ko_humann"])]),
-                      _ebmB(["taxonomy_family", "ko_humann"]), BOF["ibd"])
+_sI = CL.summaries975(pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet", filters=[("layer", "in", ["taxonomy_genus", "ko_humann"])]),
+                      _ebmB(["taxonomy_genus", "ko_humann"]), BOF["ibd"])
 _bi = []
-for layer, blk in (("taxonomy_family", "bacterial families"), ("ko_humann", "gene families")):
+for layer, blk in (("taxonomy_genus", "bacterial genera"), ("ko_humann", "gene families")):
     L_ = _sI[_sI.layer == layer]
     for g, ids in (("IBD patients", mi.loc[mi.grp == "B", "sample"]), ("controls", mi.loc[mi.grp == "A", "sample"]),
                    ("reference adults", mB.drop_duplicates("sample").loc[lambda m: m.role == "reference_pool", "sample"])):

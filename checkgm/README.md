@@ -308,6 +308,19 @@ donor cohort are held out together (`docs/validation.md` section 2).
   draws from it, so no number in a figure is typed by hand (see its README)
 - `scripts/viz/` — the superseded Python set behind the earlier drafts, sixteen figures numbered up to 18, kept for
   provenance and drawn on by no figure of the current manuscript
+- `scripts/viz_final/` — the final figure set: `prep_fig1.py` ... `prep_fig5.py`, `prep_figS2.py`, `prep_tables.py` and
+  `prep_tests.py` write the tidy tables (`figures/final/data/` in the workspace), `fig1.R` ... `fig5.R`, `figS1.R` and
+  `figS2.R` draw from them with the shared look of `common.R`, `calls.py` holds the presence/absence rule (missing at
+  a reference prevalence of at least 97.5 %) and `audit_final.py` recomputes the printed numbers from the raw results.
+  The R side additionally loads `ggrepel`
+- `scripts/nohadza/` — drivers of a variant analysis in which the Hadza study (PRJEB49206) is never in the assembly
+  reference pool (leave-two-out bundles, re-scoring, refit of the assembly score, the figure set redrawn):
+  `build_nohadza.sbatch`, `score_nohadza.sbatch`, `s8_chain.sbatch`, `run_s8_*.py`, `run_s20_wi.py`, `run_figures.sh`,
+  `compare_numbers.py`, `figL_litcheck.R`, and patched copies of the figure scripts in `viz_final/`, `viz2/`,
+  `viz_final_recolor/` and `viz_final_litrows/` (`make_viz_final.py` lists every patch; the scripts it leaves
+  unpatched are symlinks to `scripts/viz_final/` in the workspace and are not duplicated here). The workspace's shadow
+  package copy `scripts_nohadza/pkg/`, which holds the refitted variant model, is not included: the package ships the
+  models fitted on the full pool
 - `CHANGELOG.md`
 
 ## Development notes
@@ -317,11 +330,12 @@ donor cohort are held out together (`docs/validation.md` section 2).
   the example shipped since 0.8.0 is synthetic.
 - Tests: `pip install -e ".[test]" && pytest` (174 tests, about 145 s). CI runs them on Python 3.10 and 3.12
   (`.github/workflows/test.yml` at the repository root).
-- `scripts/viz2/` and `scripts/viz/` are dated snapshots of the project workspace's figure scripts and are not edited
-  here, the workspace copy being the authority, so neither should be expected to diff clean against it. The v2 pair
-  was taken on 2026-10-06 and the workspace has moved on within the same day; the older `scripts/viz/` snapshot has
-  drifted further, 14 of its 21 scripts now differing, and is best read as a record of how the superseded figures were
-  drawn.
+- `scripts/viz2/`, `scripts/viz_final/`, `scripts/nohadza/` and `scripts/viz/` are dated snapshots of the project
+  workspace's figure scripts and are not edited here, the workspace copy being the authority. They keep the absolute
+  paths of the workspace and need its results, bundles and environments to run. `scripts/viz2/`, `scripts/viz_final/`
+  and `scripts/nohadza/` were last copied on 2026-11-29; of `scripts/viz/` only the two helpers `scripts/viz2/prep.py`
+  imports (`example_case.py`, `fig17_range_report.py`) are kept in step, the rest being a record of how the superseded
+  figures were drawn.
 
 ## Citation
 

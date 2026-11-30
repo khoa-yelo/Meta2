@@ -31,8 +31,9 @@ for pl, (d, mf, src) in SETS.items():
     rows = []
     for st, g in d.groupby("study"):
         other = np.sort(h[h.study != st].wi.to_numpy())
-        rows.append(pd.DataFrame({"pipeline": pl, "study": st, "y": g.y.to_numpy(), "p": 100 * np.searchsorted(other, g.wi.to_numpy(), side="left") / len(other)}))
+        rows.append(pd.DataFrame({"pipeline": pl, "study": st, "analysis_id": g.analysis_id.to_numpy(), "wi": g.wi.to_numpy(), "y": g.y.to_numpy(), "p": 100 * np.searchsorted(other, g.wi.to_numpy(), side="left") / len(other)}))
     T = pd.concat(rows)
+    T.to_csv(f"{OUT}/wi_percentile_samples_{pl}.csv", index=False)
     for st, g in T.groupby("study"):
         c, k = g[g.y == 0].p, g[g.y == 1].p
         cal.append(dict(pipeline=pl, study=st, n_controls=len(c), n_cases=len(k), control_median=c.median(), case_median=k.median() if len(k) else np.nan,

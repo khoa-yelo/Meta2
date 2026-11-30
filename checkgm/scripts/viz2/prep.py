@@ -5,6 +5,7 @@ import json, os, sys, gzip
 import numpy as np, pandas as pd
 # the project root is taken from the environment, as the README documents, and falls back to the tree this was written in
 P = (os.environ.get("CHECKGM_PROJECT") or os.environ.get("REFMB_PROJECT") or "/home/classes/bios/270/khoa/meta2/project").rstrip("/")
+FO_MISSING = os.environ.get("CHECKGM_FO_MISSING") == "1"   # variant: checkGM-FO counts missing: unexpected
 OUT = os.environ.get("CHECKGM_FIGDATA") or f"{P}/figures/v2/data"; os.makedirs(OUT, exist_ok=True)   # as s19
 sys.path.insert(0, f"{P}/scripts/viz"); os.environ["REFMB_PROJECT"] = P   # the scripts/viz helpers read this one
 import example_case as EC, fig17_range_report as F17
@@ -28,26 +29,26 @@ LAYER = {"taxonomy_family": "Family", "taxonomy_genus": "Genus", "taxonomy_speci
 
 # ---- Fig 1: one sample's report (C. difficile case) and the healthy distribution of one family
 r = F17.rows()
-keep = ["Lachnospiraceae", "Oscillospiraceae", "Bifidobacteriaceae", "Bacteroidaceae", "Enterobacteriaceae", "Streptococcaceae"]
+keep = ["Blautia", "Agathobacter", "Bifidobacterium", "Bacteroides", "Escherichia", "Streptococcus"]
 fam = r[r.group.str.startswith("Bacterial") & r.label.isin(keep)]
 miss = r[r.call == "absent"]
 ko = r[r.label.str.contains("K20707|K03088")]
-f1 = pd.concat([fam, miss, ko]); f1["layer"] = np.where(f1.group.str.startswith("Bacterial"), "Families", "Gene families")
+f1 = pd.concat([fam, miss, ko]); f1["layer"] = np.where(f1.group.str.startswith("Bacterial"), "Genera", "Gene families")
 # band prevalence of each undetected row in the bundle that scored the example: >= 0.975 missing, else absent, as in reference
 _f1sc = pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet", columns=["band"], filters=[("analysis_id", "==", EC.CASE)])
 _bandf1 = _f1sc.band.iloc[0]
-_pvf1 = CL.prevalence(CL.bundle_s8(EC.STUDY), "taxonomy_family")
+_pvf1 = CL.prevalence(CL.bundle_s8(EC.STUDY), "taxonomy_genus")
 f1["prev_band"] = [_pvf1[f"prevalence_band_{_bandf1}"].get({v: k for k, v in NAME.items()}.get(l), np.nan) if c == "absent" else np.nan
                    for l, c in zip(f1.label, f1.call)]
 f1["call975"] = np.where(f1.call != "absent", f1.call, np.where(f1.prev_band >= CL.MISSING_PREV, "missing", "absent_ref"))
 f1.to_csv(f"{OUT}/f1_report.csv", index=False)
-ref = EC.reference(); DENS = "Oscillospiraceae"  # the case lies clearly below the range here (Lachnospiraceae sits on its edge)
+ref = EC.reference(); DENS = "Blautia"  # the case lies clearly below the range here
 fid = {v: k for k, v in NAME.items()}[DENS]
 B = f"{P}/refs/gut-assembly-adult-global-v0.8-lenient"; pool = set()
 inv = pd.read_parquet(f"{P}/work/s0/inventory.parquet", columns=["analysis_id", "study_bioproject", "is_primary_analysis", "body_site_core"])
 st = set(pd.read_csv(f"{B}/provenance/studies.tsv", sep="\t").study_bioproject); excl = set(pd.read_csv(f"{B}/provenance/pool_exclusions.tsv", sep="\t").analysis_id)
 pool = set(inv[inv.study_bioproject.isin(st - {EC.STUDY}) & inv.is_primary_analysis & (inv.body_site_core == "Gut") & ~inv.analysis_id.isin(excl)].analysis_id)
-t = pd.read_parquet(f"{P}/work/s2/taxonomy_family_assembly.parquet", filters=[("feature_id", "==", fid)])
+t = pd.read_parquet(f"{P}/work/s2/taxonomy_genus_assembly.parquet", filters=[("feature_id", "==", fid)])
 t = t[t.analysis_id.isin(pool) & (t.proportion_mapped > 0)]
 med = ref.loc[fid, "p50"]; pd.DataFrame({"x": (t.clr - med) / np.log(2)}).to_csv(f"{OUT}/f1_density.csv", index=False)
 # The cohort behind this panel is the baseline rebuilt WITHOUT the patient's own study (EC.BUNDLE), not the shipped
@@ -145,7 +146,7 @@ rows.append(("fraction outside", pd.Series(_rows)))
 _F2 = pd.read_csv(f"{P}/figures/final/data/fig2_samples.csv").query("pipeline == 'read'")
 _SIGN = {"checkGM deviation score": ("deviation score", 1), "fraction outside": ("fraction outside", 1),
          "GMWI2 (published)": ("GMWI2", -1), "GMHI (published)": ("GMHI", -1), "Alpha diversity": ("Shannon", -1)}
-assert len(_F2) == 1373 and _F2[[c for c, _ in _SIGN.values()]].notna().all().all()
+assert (len(_F2) == 1373 or FO_MISSING) and _F2[[c for c, _ in _SIGN.values()]].notna().all().all()   # the variant definition gives FO to 2 more samples
 _shared = {lab: _F2.groupby("study").apply(lambda d, c=c, s=s: roc_auc_score(d.y, s * d[c])) for lab, (c, s) in _SIGN.items()}
 rows = [(lab, _shared.get(lab, s_)) for lab, s_ in rows]
 fb = pd.concat([pd.DataFrame({"method": lab, "study": s_.index, "auroc": s_.values}) for lab, s_ in rows])
@@ -182,7 +183,7 @@ f3.to_csv(f"{OUT}/f3_auroc.csv", index=False)
 sc = CL.drop_absent(pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet"), _S8B, "analysis_id")
 inv2 = pd.read_parquet(f"{P}/work/s0/inventory.parquet", columns=["analysis_id", "cur_Health_status_group", "is_primary_analysis"]).set_index("analysis_id")
 sc = sc[sc.analysis_id.map(inv2.is_primary_analysis).astype(bool)]; sc["group"] = sc.analysis_id.map(inv2.cur_Health_status_group).map({"Diseased": "C. difficile cases", "Healthy": "controls", "Control": "controls"})
-want = {"taxonomy_family": ["Lachnospiraceae", "Oscillospiraceae", "Bifidobacteriaceae", "Enterobacteriaceae"], "taxonomy_genus": ["Lactobacillus"]}
+want = {"taxonomy_genus": ["Blautia", "Faecalibacterium", "Bifidobacterium", "Escherichia", "Lactobacillus"]}
 rows = []
 for layer, names in want.items():
     for n in names:
@@ -200,11 +201,33 @@ F[["study", "rank", "name", "shift", "sig", "n_studies", "median_shift"]].to_csv
 # ---- Fig 5: Hadza hunter-gatherers and US participants of the same study vs the industrialized baseline (out-of-sample, assembly)
 mA = pd.read_parquet(f"{P}/work/s12/A/meta.parquet").drop_duplicates("sample").set_index("sample")
 SA = pd.read_parquet(f"{P}/work/s12/A/oos_summaries.parquet"); SA = SA[SA["sample"].map(mA.role).isin(["reference_pool", "heldout_healthy"])]
-SA = CL.summaries975(SA, _ebm(f"{P}/work/s12/A/oos_scores.parquet", ["taxonomy_family", "ko_eggnog", "pfam"]), BOF_A)
+SA = CL.summaries975(SA, _ebm(f"{P}/work/s12/A/oos_scores.parquet", ["taxonomy_genus", "ko_eggnog", "pfam"]), BOF_A)
 SA["group"] = np.where(SA["sample"].map(mA.study) != "PRJEB49206", "Other baseline studies",
                 np.where(SA["sample"].map(mA.country) == "Tanzania", "Hadza (Tanzania)", np.where(SA["sample"].map(mA.country) == "United States", "US participants, same study", "Nepal")))
 SA = SA[SA.group != "Nepal"]; SA["layer"] = SA.layer.map(LAYER)
-SA[SA.layer.isin(["Family", "KO (eggNOG)", "Pfam"])][["sample", "group", "layer", "frac_outside_raw", "n_missing"]].to_csv(f"{OUT}/f5_frac.csv", index=False)
+# One sample per individual in the comparison group: cur_Subject_ID is the curated per-person key, and a study that
+# left it blank or filled it with a timepoint label identifies nobody, so those samples are kept rather than collapsed.
+# PRJEB49206 records a per-specimen qiita id, so its own groups cannot be de-duplicated and are kept whole.
+_PH = {"", "baseline", "NA", "na", "unknown", "none"}
+_sj = pd.read_parquet(f"{P}/work/s0/inventory.parquet", columns=["analysis_id", "cur_Subject_ID"]).drop_duplicates("analysis_id").set_index("analysis_id").cur_Subject_ID
+# PRJEB49206 is longitudinal and its curated field holds a per-specimen id, so the person comes from qiita study
+# 11358's host_subject_id (Tanzania) or the fefifo_<participant>_<timepoint> alias (US).  See staging/qiita/README.md.
+_QI = pd.read_csv(f"{P}/staging/qiita/qiita_11358_sample_information.txt", sep="\t", dtype=str,
+                  low_memory=False).drop_duplicates("sample_name").set_index("sample_name").host_subject_id
+
+
+def _subject_key(samples, raw_map):
+    raw = pd.Series(list(samples), index=list(samples)).map(raw_map).fillna("")
+    key = raw.where(~raw.str.startswith("qiita_sid_11358:"),
+                    raw.str.replace("^qiita_sid_11358:", "", regex=True).map(_QI).fillna(""))
+    return key.where(~raw.str.startswith("fefifo_"), raw.str.extract(r"^(fefifo_\d+)", expand=False)).fillna("")
+_o = SA.assign(subj=lambda d: _subject_key(d["sample"], _sj).to_numpy(), st=lambda d: d["sample"].map(mA.study))
+_nm = ~_o.subj.isin(_PH)
+_keep = set(_o.loc[~_nm, "sample"]) | set(_o[_nm].sort_values("sample").groupby(["st", "subj"])["sample"].first())
+_drop = set(_o["sample"]) - _keep
+print(f"  fig5: dropped {len(_drop)} repeat samples of an identified individual (all groups)")
+SA = SA[~SA["sample"].isin(_drop)]
+SA[SA.layer.isin(["Genus", "KO (eggNOG)", "Pfam"])][["sample", "group", "layer", "frac_outside_raw", "n_missing"]].to_csv(f"{OUT}/f5_frac.csv", index=False)
 # genera carried by at least half of healthy adults in some size class (common gut genera; contig-level assignments of rare
 # environmental genera are left out), ranked by the share of Hadza samples above minus below the healthy range
 rg = pd.read_parquet(f"{B}/features/taxonomy_genus.parquet").set_index("feature_id"); pv = rg[[c for c in rg.columns if c.startswith("prevalence_band_")]].max(axis=1)
@@ -221,10 +244,10 @@ print("written", sorted(os.listdir(OUT)))
 
 # ---- Fig 4a: per-patient calls in the C. difficile study (assembly pipeline, scored against the baseline without the study).
 # Families are chosen by a fixed rule: the 8 with the largest case-minus-control difference in the share below the range or
-# missing, and the 4 with the largest difference in the share above it, among bacterial families (domain 2; contig-level hits to
+# missing, and the 4 with the largest difference in the share above it, among bacterial genera (domain 2; contig-level hits to
 # eukaryotic families such as Trichuridae are assignment artifacts).
 BACT = set(pd.read_parquet(f"{P}/resources/backbone/ncbi_taxonomy.parquet", columns=["taxid", "domain_taxid"]).query("domain_taxid == 2").taxid.astype(str))
-sc = CL.drop_absent(pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet", columns=["analysis_id", "layer", "feature_id", "band", "call"], filters=[("layer", "==", "taxonomy_family")]), _S8B, "analysis_id")
+sc = CL.drop_absent(pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}.parquet", columns=["analysis_id", "layer", "feature_id", "band", "call"], filters=[("layer", "==", "taxonomy_genus")]), _S8B, "analysis_id")
 inv3 = pd.read_parquet(f"{P}/work/s0/inventory.parquet", columns=["analysis_id", "cur_Health_status_group", "is_primary_analysis"]).set_index("analysis_id")
 sc = sc[sc.analysis_id.map(inv3.is_primary_analysis).astype(bool) & sc.feature_id.astype(str).isin(BACT)]
 sc["group"] = sc.analysis_id.map(inv3.cur_Health_status_group).map({"Diseased": "cases", "Healthy": "controls"}); sc = sc.dropna(subset=["group"])
@@ -233,9 +256,34 @@ t = sc.groupby(["feature_id", "group"]).call.value_counts().unstack(fill_value=0
 t = t.div(t.index.get_level_values("group").map(ng), axis=0).reset_index(); t["name"] = t.feature_id.astype(str).map(NAME)
 w = t.pivot(index="name", columns="group", values=["low", "expected_but_missing", "high"]).fillna(0)
 dlow = (w["low"]["cases"] + w["expected_but_missing"]["cases"]) - (w["low"]["controls"] + w["expected_but_missing"]["controls"]); dhigh = w["high"]["cases"] - w["high"]["controls"]
-pick = list(dlow.sort_values().tail(8).index) + list(dhigh.sort_values().tail(4).index)
-t[t.name.isin(pick)].assign(n_group=lambda d: d.group.map(ng), side=lambda d: np.where(d.name.isin(dhigh.sort_values().tail(4).index), "gained", "lost")).to_csv(f"{OUT}/f4_cdi_calls.csv", index=False)
-print("cdi picks", pick, ng.to_dict())
+# Row rule (2026-10-30, CDI_ROWS, default "q"): the cohort test of the final Fig. 3 / its volcano
+# (scripts/viz_final/prep_figS2.py -> figures/final/data/figS2_volcano.csv, read here rather than recomputed so that the
+# two figures share one implementation): per candidate feature the percentile with undetected = 0th, shift = cases' median
+# - controls' median, two-sided Mann-Whitney, BH within layer. Among features with |shift| >= 10 points: the 10 families
+# with the smallest q, and the 3 KOs lower and the 2 higher in cases with the smallest q (as FIG3_ROWS in
+# scripts/viz_final/prep_fig3.py); within a layer lower-in-cases first, then higher, each by q.
+# CDI_ROWS=calls restores the earlier call-share rule above (8 most lost + 4 most gained families; 3 + 2 KOs).
+CDI_ROWS = os.environ.get("CDI_ROWS", "q"); assert CDI_ROWS in ("q", "calls"), CDI_ROWS
+VQ = None
+if CDI_ROWS == "q":
+    VQ = pd.read_csv(f"{P}/figures/final/data/figS2_volcano.csv", dtype={"feature_id": str})
+    VQ = VQ[VQ["shift"].abs() >= 10].sort_values(["q", "feature_id"])
+    _vf = VQ[VQ.layer == "taxonomy_genus"].head(10)
+    _vf = pd.concat([_vf[_vf["shift"] < 0], _vf[_vf["shift"] > 0]])          # lower in cases first, each by q
+    assert set(_vf.feature_id) <= BACT and len(_vf) == 10
+    pick = [NAME[f] for f in _vf.feature_id]
+    _gained = set(NAME[f] for f in _vf.feature_id[_vf["shift"] > 0])
+    _qrow = {NAME[f]: dict(row=i + 1, shift=s_, q=q_) for i, (f, s_, q_) in enumerate(zip(_vf.feature_id, _vf["shift"], _vf.q))}
+else:
+    pick = list(dlow.sort_values().tail(8).index) + list(dhigh.sort_values().tail(4).index)
+    _gained = set(dhigh.sort_values().tail(4).index)
+    _qrow = {n: dict(row=i + 1, shift=np.nan, q=np.nan) for i, n in enumerate(pick)}
+_f4 = t[t.name.isin(pick)].assign(n_group=lambda d: d.group.map(ng), side=lambda d: np.where(d.name.isin(_gained), "gained", "lost"))
+for k_ in ("row", "shift", "q"):
+    _f4[k_] = _f4.name.map(lambda n: _qrow[n][k_])
+assert _f4.name.nunique() == len(pick), (sorted(set(pick) - set(_f4.name)))
+_f4.sort_values(["row", "group"]).to_csv(f"{OUT}/f4_cdi_calls.csv", index=False)
+print("cdi picks", CDI_ROWS, pick, ng.to_dict())
 
 # ---- Fig 4c: the gene families and pathways that shift in several colorectal cancer cohorts (read pipeline). MetaCyc names
 # come from the HUMAnN tables themselves ("PWY-xxxx: name"); KO names from HUMAnN's map_ko_name.
@@ -298,16 +346,16 @@ assert {"percentile", "call", "group"} <= set(_cdi.columns) and len(_cdi), "C. d
 # feature almost nobody carries is "outside the range" for almost everybody. The thresholds are the ones the Hadza
 # panels use: half the reference adults in some size class for taxa, nine tenths for gene families.
 # Two restrictions, each for a reason the data forced. Bacteria only (domain_taxid 2), because the contig-level
-# assignments include a bacteriophage family and Trichuridae, the whipworms, which a panel headed "bacterial families"
+# assignments include a bacteriophage family and Trichuridae, the whipworms, which a panel headed "bacterial genera"
 # must not contain --- Trichuridae is not even rare, carried by 1,829 of the 1,941 reference adults, which is homology
 # at the contig level rather than helminth DNA. And study-weighted prevalence rather than the most permissive size
 # band, since taking the maximum over bands admitted Herelleviridae at 0.34 weighted on the strength of 0.51 in one
 # band alone.
 _dom = pd.read_parquet(f"{P}/resources/backbone/ncbi_taxonomy.parquet", columns=["taxid", "domain_taxid"])
 _bact = set(_dom.query("domain_taxid == 2").taxid.astype(str))
-_rf = pd.read_parquet(f"{B}/features/taxonomy_family.parquet").set_index("feature_id")
+_rf = pd.read_parquet(f"{B}/features/taxonomy_genus.parquet").set_index("feature_id")
 _commonf = set(_rf.index[_rf.prevalence_weighted >= 0.5].astype(str)) & _bact
-_cdi = _cdi[((_cdi.layer == "taxonomy_family") & _cdi.feature_id.astype(str).isin(_commonf))
+_cdi = _cdi[((_cdi.layer == "taxonomy_genus") & _cdi.feature_id.astype(str).isin(_commonf))
             | ((_cdi.layer == "ko_eggnog") & _cdi.feature_id.astype(str).isin(commonk))]
 # Features are chosen by the rule the share panel already used and the text already describes: the eight whose loss
 # (below the range or absent) most separates patients from controls, and the four most gained. Re-deriving a selection
@@ -326,26 +374,49 @@ _lost = ((_w["low"]["C. difficile cases"] + _w["expected_but_missing"]["C. diffi
          - (_w["low"]["controls"] + _w["expected_but_missing"]["controls"])).sort_values()
 _gain = (_w["high"]["C. difficile cases"] - _w["high"]["controls"]).sort_values()
 _pick_ko = list(_lost.tail(3).index) + list(_gain.tail(2).index)
+_ko_q = {}
+if CDI_ROWS == "q":                      # the cohort test (see CDI_ROWS above): 3 lower and 2 higher in cases by q
+    _vk = VQ[VQ.layer == "ko_eggnog"]
+    _vk = pd.concat([_vk[_vk["shift"] < 0].head(3), _vk[_vk["shift"] > 0].head(2)])
+    assert set(_vk.feature_id) <= commonk and all(KNAME.get(f) and "uncharacterized" not in KNAME[f].lower() for f in _vk.feature_id)
+    _pick_ko = list(_vk.feature_id)
+    _ko_q = {f: dict(row=i + 1, shift=s_, q=q_) for i, (f, s_, q_) in enumerate(zip(_vk.feature_id, _vk["shift"], _vk.q))}
+
+
+def ko_short(n, width=200):
+    """KEGG name without EC numbers; a long name keeps its leading clause (as ko_short in scripts/viz_final/prep_fig3.py)"""
+    import re
+    n = re.sub(r"\s*\[EC:[^\]]*\]", "", n).strip()
+    if len(n) > 50 and ", " in n:
+        n = n.split(", ")[0]
+    return n if len(n) <= width else n[:width].rsplit(" ", 1)[0].rstrip(",;/-") + "\u2026"
 
 # the published panel already records which side each family was picked for; carrying it through means the row's
 # label states the reason the row is there, rather than whichever share happens to be larger
-_pub = pd.read_csv(f"{OUT}/f4_cdi_calls.csv").drop_duplicates("name")
+_pub = pd.read_csv(f"{OUT}/f4_cdi_calls.csv").drop_duplicates("name").sort_values("row")
+_fam_q = _pub.set_index("name")[["row", "shift", "q"]].to_dict("index")
 _side_of = dict(zip(_pub["name"], _pub["side"]))
 _picked = _pub["name"].tolist()
 _byname = {v: k for k, v in NAME.items()}
 _rows = []
 _ko_side = {str(f): ("lost" if i < 3 else "gained") for i, f in enumerate(_pick_ko)}
-for layer, fids, blk in (("taxonomy_family", [_byname[n] for n in _picked if n in _byname], "Bacterial families"),
+for layer, fids, blk in (("taxonomy_genus", [_byname[n] for n in _picked if n in _byname], "Bacterial genera"),
                          ("ko_eggnog", [str(x) for x in _pick_ko], "Gene families")):
     for fid in dict.fromkeys(str(x) for x in fids):
         g = _cdi[(_cdi.layer == layer) & (_cdi.feature_id.astype(str) == fid)]
         nm = NAME.get(fid) or KNAME.get(fid, fid)
         if layer == "ko_eggnog" and sum(KNAME.get(str(x)) == nm for x in _pick_ko) > 1:
             nm = f"{nm.split(' [EC:')[0]} ({fid})"                       # two picked KOs share a KEGG name (K01880, K14164)
+        qi = _fam_q.get(nm) if layer == "taxonomy_genus" else _ko_q.get(fid, {})
+        side = _side_of.get(nm) or _ko_side.get(fid, "lost")
+        if CDI_ROWS == "q" and layer == "ko_eggnog":
+            side = "gained" if qi["shift"] > 0 else "lost"
+        # label: the family's name; for a KO the leading clause of its KEGG name (the id is a separate column)
+        lab = nm if layer == "taxonomy_genus" else (ko_short(nm) if "(K" not in nm else nm)
         for r in g.itertuples():
-            _rows.append({"block": blk, "name": nm, "sample": r.analysis_id, "group": r.group,
-                          "pct": r.percentile, "call": r.call,
-                          "side": _side_of.get(nm) or _ko_side.get(fid, "lost")})
+            _rows.append({"block": blk, "name": nm, "label": lab, "feature_id": fid, "sample": r.analysis_id, "group": r.group,
+                          "pct": r.percentile, "call": r.call, "side": side,
+                          "row": (qi or {}).get("row", np.nan), "shift": (qi or {}).get("shift", np.nan), "q": (qi or {}).get("q", np.nan)})
 f3r = pd.DataFrame(_rows)
 f3r.to_csv(f"{OUT}/f3_range_cdi.csv", index=False)
 
@@ -358,18 +429,18 @@ def _shares(d):
     return pd.DataFrame({"below": d.n_low_raw / tot, "above": d.n_high_raw / tot, "absent": d.n_missing / tot,
                          "within": (d.n_assessed - d.n_low_raw - d.n_high_raw) / tot, "n_features": tot})
 _bs = CL.summaries975(pd.read_parquet(f"{P}/work/s8/scores/{EC.STUDY}_summaries.parquet"),
-                      _ebm(f"{P}/work/s8/scores/{EC.STUDY}.parquet", ["taxonomy_family", "ko_eggnog"], "analysis_id"), _S8B, "analysis_id")
+                      _ebm(f"{P}/work/s8/scores/{EC.STUDY}.parquet", ["taxonomy_genus", "ko_eggnog"], "analysis_id"), _S8B, "analysis_id")
 _bs = _bs[_bs.analysis_id.map(inv2.is_primary_analysis).astype(bool)].copy()
 _bs["group"] = _bs.analysis_id.map(inv2.cur_Health_status_group).map(
     {"Diseased": "C. difficile patients", "Healthy": "controls", "Control": "controls"})
 _bs = _bs[_bs.group.notna()]
 _rs = set(SA.loc[SA.group == "Other baseline studies", "sample"])
 _ref = CL.summaries975(pd.read_parquet(f"{P}/work/s12/A/oos_summaries.parquet"),
-                       _ebm(f"{P}/work/s12/A/oos_scores.parquet", ["taxonomy_family", "ko_eggnog"]), BOF_A)
+                       _ebm(f"{P}/work/s12/A/oos_scores.parquet", ["taxonomy_genus", "ko_eggnog"]), BOF_A)
 _ref = _ref[_ref["sample"].isin(_rs) & (_ref["sample"].map(mA.study) != EC.STUDY)].copy()
 _ref["group"] = "reference adults"
 _bk = []
-for layer, blk in (("taxonomy_family", "bacterial families"), ("ko_eggnog", "gene families")):
+for layer, blk in (("taxonomy_genus", "bacterial genera"), ("ko_eggnog", "gene families")):
     for g, d in pd.concat([_bs[_bs.layer == layer][["group", "n_assessed", "n_low_raw", "n_high_raw", "n_missing"]],
                            _ref[_ref.layer == layer][["group", "n_assessed", "n_low_raw", "n_high_raw", "n_missing"]]]).groupby("group"):
         sh = _shares(d)
@@ -447,10 +518,10 @@ _tab.rename(columns={"percentile": "pct"})[["block", "name", "sample", "study", 
 _mB[["sample", "study", "group"]].to_csv(f"{OUT}/f3_crc_samples_meta.csv", index=False)
 # and the all-feature breakdown for the same cohorts, against reference adults scored leave-one-study-out
 _sB = CL.summaries975(pd.read_parquet(f"{P}/work/s12/B/oos_summaries.parquet"),
-                      _ebm(f"{P}/work/s12/B/oos_scores.parquet", ["taxonomy_family", "pathway_humann"]), BOF_B)
+                      _ebm(f"{P}/work/s12/B/oos_scores.parquet", ["taxonomy_genus", "pathway_humann"]), BOF_B)
 _mall = pd.read_parquet(f"{P}/work/s12/B/meta.parquet").set_index("sample")
 _bk2 = []
-for layer, blk in (("taxonomy_family", "bacterial families"), ("pathway_humann", "pathways")):
+for layer, blk in (("taxonomy_genus", "bacterial genera"), ("pathway_humann", "pathways")):
     L_ = _sB[_sB.layer == layer]
     for g, ids in (("CRC patients", _mB.loc[_mB.group == "CRC patients", "sample"]), ("controls", _mB.loc[_mB.group == "controls", "sample"]),
                    ("reference adults", _mall.index[_mall.role == "reference_pool"])):
@@ -521,8 +592,13 @@ _R16a = pd.read_parquet(f"{P}/results/s16/loso_predictions_B_pct.parquet").set_i
 assert set(_ag.study) <= set(_R16a.study)
 _ag = _ag.assign(**{"deviation score": _ag.sample_key.map(_R16a.score), "fraction outside": _ag.sample_key.map(_foB)})
 assert (_R16a.reindex(_ag.sample_key).study.to_numpy() == _ag.study.to_numpy()).all()   # scored in its own study's fold
+# checkGM-WI is reported as its healthy percentile, as in the final figure set: each sample is placed among the
+# healthy and control samples of the read pipeline (results/s20, scripts/s20_wi_reference.py)
+_WIP = pd.read_csv(f"{P}/results/s20/wi_percentile_samples_reads.csv").drop_duplicates("analysis_id").set_index("analysis_id").p
+_ag["checkGM-WI percentile"] = _ag.sample_key.map(_WIP)
+assert _ag["checkGM-WI percentile"].notna().all(), _ag.loc[_ag["checkGM-WI percentile"].isna(), "sample_key"].head().tolist()
 _f6 = []
-for met in ["deviation score", "fraction outside"]:
+for met in ["deviation score", "fraction outside", "checkGM-WI percentile"]:
     for st, g in _ag.dropna(subset=[met]).groupby("study"):
         auc = roc_auc_score((g.arm == "old").astype(int), g[met])
         for arm, h in g.groupby("arm"):
