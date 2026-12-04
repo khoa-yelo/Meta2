@@ -271,7 +271,7 @@ or set `CHECKGM_CONTAINER=/path/to/checkgm/container`.
   reference profiles were produced. `container/run_read.sh` is the script the image runs (profile, normalize and score
   for one sample).
 - **Assembly-based pipeline.** The image is distributed as `checkgm_assembly.sif` with the bundles (checksum in the
-  table above; not public yet, see [Get a reference bundle](#get-a-reference-bundle)); it can also be built from its
+  table above; download it from the Zenodo record); it can also be built from its
   recipe, which pins the MGnify v5 tool versions:
 
   ```bash

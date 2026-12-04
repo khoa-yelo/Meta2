@@ -57,14 +57,26 @@ checkgm assess --bundle gut-assembly-adult-global-v1.0 --input MGYA00XXXXXX --ou
 checkgm score --assessed mgya_report --out mgya_report
 ```
 
-From raw reads (needs Apptainer, a pipeline image from `container/` and its databases):
+From raw reads. This needs Apptainer, a clone of this repository (the run scripts are in `container/`, which
+`pip install` does not copy) and the pipeline image from the Zenodo record:
 
 ```bash
-checkgm setup db --pipeline read --dest /data/checkgm_dbs/read
+git clone https://github.com/khoa-yelo/checkGM.git && cd checkGM
+curl -L -o container/checkgm_read.sif \
+    "https://zenodo.org/records/23181418/files/checkgm_read.sif?download=1"      # 924 MB
+
+# marker database, once: 0.4 GB download, 2.4 GB on disk; built inside the image, so the host needs no Bowtie2
+mkdir -p /data/checkgm_dbs/read
+apptainer exec --bind /data/checkgm_dbs/read container/checkgm_read.sif \
+    fetch_dbs_read.sh /data/checkgm_dbs/read 8
+
 checkgm end-to-end --pipeline read --bundle gut-reads-adult-global-v1.0 --sample S1 \
     --r1 S1_1.fastq.gz --r2 S1_2.fastq.gz --dbs /data/checkgm_dbs/read \
     --image container/checkgm_read.sif --out S1_run
 ```
+
+The assembly-based pipeline works the same way with `checkgm_assembly.sif` from the same record; its databases take
+about 170 GB (see [`docs/guide.md`](docs/guide.md#from-raw-reads)).
 
 Compare two groups of assessed samples, feature by feature:
 
