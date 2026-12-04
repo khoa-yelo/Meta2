@@ -18,6 +18,13 @@ The read-based pipeline image, `checkgm_read.sif` (924,463,104 bytes, sha256 `ed
 Its recipe pins Python 3.9, Bowtie2 2.5.5 and the main Python libraries to the environment the read-based anchors were
 measured in: unpinned, the build resolved Python 3.13, on which MetaPhlAn 3.0.14 fails at import.
 
+The assembly-based pipeline image was rebuilt from the current recipe (`checkgm_assembly.sif`, 782,991,360 bytes, sha256
+`36dca925a2a7edf606115673bc969cf1ac063865ef974f54a57f09e69fcdce8f`). The image built on 2026-09-27 joined DIAMOND hits to taxonomy with `db_uniref90_result`; the run script has
+used the UniRef90 2019_11 table since 2026-09-28, as the baseline does. On the anchor ANC003 the rebuilt image gives the
+same contig lengths, the same KO, Pfam and KOfam annotations and the same module table as the earlier image, and the
+same taxonomy assignments as the environment run with the 2019_11 table (12,315 coding sequences with a taxon, where the
+earlier image gave 9,695). Every measurement tool has the same version and build in both images.
+
 ## Repository refactor (2026-11-29)
 
 - The repository was renamed from Meta2 to **checkGM** and the tool moved from the `checkgm/` subfolder to the

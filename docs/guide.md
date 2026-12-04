@@ -105,7 +105,7 @@ The files of release 1.0:
 |---|---:|---|
 | `gut-assembly-adult-global-v1.0.tar.gz` (assembly-based baseline) | 54,169,052 | `b1fae14a218ca90c9c0320e6382ae7c4f9c825a9ccb2b1a6555f509e36eaacfd` |
 | `gut-reads-adult-global-v1.0.tar.gz` (read-based baseline) | 64,800,386 | `914f8e5039c177962eeb5e47e8c8883300f9c60ef7e49e74890a48cbf7f4e0f2` |
-| `checkgm_assembly.sif` (the assembly-based pipeline image, Apptainer) | 783,478,784 | `e7b0de48eef988a8d9f420918a90da89e1315637850ada6fe93d037e890075a6` |
+| `checkgm_assembly.sif` (the assembly-based pipeline image, Apptainer) | 782,991,360 | `36dca925a2a7edf606115673bc969cf1ac063865ef974f54a57f09e69fcdce8f` |
 | `checkgm_read.sif` (the read-based pipeline image, Apptainer) | 924,463,104 | `ed56aca905651e09668cfd05688174a8156519a516dac1341735f3c63f0bfc2a` |
 
 **What release 1.0 contains.** One baseline per pipeline, and they are the baselines the paper evaluates. The
