@@ -70,30 +70,27 @@ The package itself assesses and scores. A baseline bundle has to be obtained sep
 
 ## Get a reference bundle
 
-Bundles, the assembly-based pipeline image and the baseline pool accession lists are too large for GitHub and are
-distributed beside it. A Zenodo deposit covering them and the container image `checkgm_assembly.sif` is prepared and its
-DOI is reserved as `10.5281/zenodo.23181418`. **That record is not public yet**, so the DOI does not resolve and nothing
-can be downloaded from it today. Until it is published, the archives have to be requested from the authors and given
-to `setup` as a local directory (or a base URL) with `--url`:
+The baselines and the two pipeline images are too large for GitHub and are deposited at Zenodo, release 1.0,
+[10.5281/zenodo.23181418](https://doi.org/10.5281/zenodo.23181418) (published 2026-12-04). `setup` downloads the
+baselines from that record:
 
 ```bash
-checkgm setup bundles --dest ~/checkgm-bundles --url /path/holding/the/archives --dry-run   # lists names and sizes
-checkgm setup bundles --dest ~/checkgm-bundles --url /path/holding/the/archives
+checkgm setup bundles --dest ~/checkgm-bundles --dry-run   # lists names and sizes
+checkgm setup bundles --dest ~/checkgm-bundles
 export CHECKGM_BUNDLES=~/checkgm-bundles
 checkgm bundles            # one line per installed bundle: id, assembly|reads, pool size, path
 ```
 
 `setup bundles` copies or downloads each archive, verifies it against the SHA-256 recorded in the package (the table
 below), unpacks it under `--dest` and skips what is already present and correct. It fetches the two baselines of
-release 1.0, `gut-assembly-adult-global-v1.0` and `gut-reads-adult-global-v1.0` (about 119 MB together); `--only assembly` or `--only read` narrows the selection. Without
-`--url` the command resolves the reserved DOI, which fails with an explanatory message for as long as the record is
-unpublished; once it is public the same command works without `--url`. `--bundle` accepts either a bundle id looked up
+release 1.0, `gut-assembly-adult-global-v1.0` and `gut-reads-adult-global-v1.0` (about 119 MB together); `--only assembly` or `--only read` narrows the selection. With
+`--url` the archives are taken from a local directory or a base URL instead of the Zenodo record. `--bundle` accepts either a bundle id looked up
 under `$CHECKGM_BUNDLES` or the path of an unpacked bundle directory, so an archive can also be verified and unpacked
 by hand:
 
 ```bash
 mkdir -p ~/checkgm-bundles && cd ~/checkgm-bundles
-# obtain gut-reads-adult-global-v1.0.tar.gz into this directory first: there is no public URL yet (see above)
+# download gut-reads-adult-global-v1.0.tar.gz from the Zenodo record into this directory first
 sha256sum -c <<< "914f8e5039c177962eeb5e47e8c8883300f9c60ef7e49e74890a48cbf7f4e0f2  gut-reads-adult-global-v1.0.tar.gz"
 tar xzf gut-reads-adult-global-v1.0.tar.gz
 export CHECKGM_BUNDLES=~/checkgm-bundles
@@ -447,7 +444,7 @@ the last commit of that layout; it also holds the manuscript snapshot (`checkgm/
 ## Citation
 
 Khoa Hoang, Stanford University. The paper is not yet published; see `CITATION.cff` for the intended venue, and cite
-this repository meanwhile. The baselines and container image carry the reserved DOI `10.5281/zenodo.23181418`.
+this repository meanwhile. The baselines and container images are archived at doi:10.5281/zenodo.23181418.
 
 ## Licence
 

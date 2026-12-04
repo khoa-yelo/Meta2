@@ -29,11 +29,12 @@ pip install -e ".[test,figures]" && pytest
 
 ## Get a reference bundle
 
-The baselines are distributed separately from the code. Their Zenodo record (`10.5281/zenodo.23181418`) is reserved
-but **not public yet**; until it is, request the archives from the authors and install them from a local directory:
+The baselines are distributed separately from the code. They are deposited at Zenodo
+([10.5281/zenodo.23181418](https://doi.org/10.5281/zenodo.23181418)) with both pipeline images; `setup` downloads and
+verifies them:
 
 ```bash
-checkgm setup bundles --dest ~/checkgm-bundles --url /path/holding/the/archives
+checkgm setup bundles --dest ~/checkgm-bundles
 export CHECKGM_BUNDLES=~/checkgm-bundles
 checkgm bundles
 ```
