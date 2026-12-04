@@ -15,8 +15,10 @@ From: mambaorg/micromamba:1.5.8
     ../src /opt/checkgm/pkg/src
 
 %post
+    # Versions are pinned to the environment the read-based anchors were measured in. Unpinned, the solver picks
+    # Python 3.13, where MetaPhlAn 3.0.14 fails on import (distutils was removed in 3.12).
     # MetaPhlAn 3.0.14 in its own environment (its dependency pins predate the pandas/numpy versions checkgm needs)
-    micromamba create -y -n mpa3 -c conda-forge -c bioconda metaphlan=3.0.14 bowtie2 && micromamba clean -a -y
+    micromamba create -y -n mpa3 -c conda-forge -c bioconda python=3.9 metaphlan=3.0.14 bowtie2=2.5.5 numpy=2.0.2 pandas=2.3.1 scipy=1.13.1 biom-format=2.1.16 samtools=1.24 && micromamba clean -a -y
     # checkgm in a current Python
     micromamba install -y -n base -c conda-forge python=3.12 pip && micromamba clean -a -y
     /opt/conda/bin/pip install --no-cache-dir /opt/checkgm/pkg

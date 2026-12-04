@@ -6,4 +6,4 @@ deposit, and `RELEASE.json` (alongside the artifacts) records their SHA-256 sums
 
 To deposit: see `scripts/zenodo_deposit.py`.
 
-Release 1.0 holds four files: `gut-assembly-adult-global-v1.0.tar.gz`, `gut-reads-adult-global-v1.0.tar.gz`, `checkgm_assembly.sif` and `RELEASE.json`.
+Release 1.0 holds five files: `gut-assembly-adult-global-v1.0.tar.gz`, `gut-reads-adult-global-v1.0.tar.gz`, `checkgm_assembly.sif`, `checkgm_read.sif` and `RELEASE.json`.

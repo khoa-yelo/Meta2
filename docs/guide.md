@@ -106,6 +106,7 @@ The files of release 1.0:
 | `gut-assembly-adult-global-v1.0.tar.gz` (assembly-based baseline) | 54,169,052 | `b1fae14a218ca90c9c0320e6382ae7c4f9c825a9ccb2b1a6555f509e36eaacfd` |
 | `gut-reads-adult-global-v1.0.tar.gz` (read-based baseline) | 64,800,386 | `914f8e5039c177962eeb5e47e8c8883300f9c60ef7e49e74890a48cbf7f4e0f2` |
 | `checkgm_assembly.sif` (the assembly-based pipeline image, Apptainer) | 783,478,784 | `e7b0de48eef988a8d9f420918a90da89e1315637850ada6fe93d037e890075a6` |
+| `checkgm_read.sif` (the read-based pipeline image, Apptainer) | 924,463,104 | `ed56aca905651e09668cfd05688174a8156519a516dac1341735f3c63f0bfc2a` |
 
 **What release 1.0 contains.** One baseline per pipeline, and they are the baselines the paper evaluates. The
 assembly-based baseline holds 1,576 healthy adults from 25 studies and the read-based baseline 6,494 from 19. During
@@ -254,11 +255,12 @@ Measuring a sample from raw reads needs Apptainer (or Singularity), the pipeline
 The recipes and run scripts are in `container/` of the repository, which `pip install` does not copy: work from a clone,
 or set `CHECKGM_CONTAINER=/path/to/checkgm/container`.
 
-- **Read-based pipeline.** The image is not distributed; it is built from its recipe, which pins MetaPhlAn 3.0.14 and
-  Bowtie2 and installs checkGM:
+- **Read-based pipeline.** The image `checkgm_read.sif` is part of release 1.0 (table above); place it in `container/`
+  or in a directory listed in `$CHECKGM_IMAGES`. It can also be built from its recipe, which pins MetaPhlAn 3.0.14,
+  Bowtie2 2.5.5 and Python 3.9 and installs checkGM (`cd container && apptainer build checkgm_read.sif checkgm_read.def`;
+  add `--ignore-fakeroot-command` if the build stops on a GLIBC error in `%post`):
 
   ```bash
-  cd container && apptainer build checkgm_read.sif checkgm_read.def
   checkgm setup db --pipeline read --dest /data/checkgm_dbs/read --dry-run     # 0.4 GB download, about 3 GB on disk
   checkgm setup db --pipeline read --dest /data/checkgm_dbs/read
   checkgm end-to-end --pipeline read --bundle gut-reads-adult-global-v1.0 --sample S1 \

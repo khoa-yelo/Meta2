@@ -14,6 +14,10 @@ packaged from. `checkgm setup bundles` installs these two; the v0.x series are n
 against one prints the superseded warning. The shipped assembly checkGM-WI model and its healthy reference were refitted
 on the 1,576-adult baseline (C = 0.1, 853 non-zero of 6,551 features); the read model is unchanged (103 features).
 
+The read-based pipeline image, `checkgm_read.sif` (924,463,104 bytes, sha256 `ed56aca905651e09668cfd05688174a8156519a516dac1341735f3c63f0bfc2a`), is now deposited with the release.
+Its recipe pins Python 3.9, Bowtie2 2.5.5 and the main Python libraries to the environment the read-based anchors were
+measured in: unpinned, the build resolved Python 3.13, on which MetaPhlAn 3.0.14 fails at import.
+
 ## Repository refactor (2026-11-29)
 
 - The repository was renamed from Meta2 to **checkGM** and the tool moved from the `checkgm/` subfolder to the
