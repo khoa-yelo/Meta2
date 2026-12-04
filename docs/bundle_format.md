@@ -1,6 +1,6 @@
 # Bundle format
 
-A bundle is a directory named by its id, for example `gut-reads-adult-global-v0.2-lenient`. It holds summary statistics
+A bundle is a directory named by its id, for example `gut-reads-adult-global-v1.0`. It holds summary statistics
 of the reference pool and the rules needed to normalize a new sample the same way. It contains no sample-level values.
 
 ```
@@ -18,7 +18,7 @@ of the reference pool and the rules needed to normalize a new sample the same wa
 
 | field | meaning |
 |---|---|
-| `bundle_id` | directory name; `gut-<assembly|reads>-adult-global-v<version>-<lenient|strict>[-loso-<study>]` |
+| `bundle_id` | directory name; `gut-<assembly|reads>-adult-global-v<version>` for a release (v1.0); development builds carry a tier and, for leave-one-study-out builds, a study suffix: `…-v<version>-<lenient|strict>[-loso-<study>]` |
 | `created`, `builder_version`, `wall_seconds` | build provenance |
 | `profile_type` | `assembly` or `reads` |
 | `source_pipeline` | `{name, version, workflow}` of the measurement the pool was produced with (MGnify 5.0 assembly; MetaPhlAn + HUMAnN 3 of curatedMetagenomicData 3) |

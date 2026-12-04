@@ -19,7 +19,7 @@ PCOLS = [f"p{str(p).replace('.', '_')}" for p in GRID]
 FAMILIES = [str(1000 + i) for i in range(24)]
 KOS = [f"K{i:05d}" for i in range(1, 31)]
 MODULES = [f"M{i:05d}" for i in range(1, 13)]
-BUNDLE_ID = "gut-assembly-test-v0.8-lenient"
+BUNDLE_ID = "gut-assembly-test-v1.0"
 
 
 def _feature_rows(ids, mu, sd, banded, prev=0.9):
@@ -283,7 +283,7 @@ def test_assess_output_without_a_bundle_id(assessed, tmp_path):
 
 def test_mixed_bundles_are_refused(assessed, tmp_path):
     S = pd.read_csv(os.path.join(assessed, "summaries.tsv"), sep="\t")
-    S.loc[S.index[0], "bundle_id"] = "gut-assembly-other-v0.8-lenient"
+    S.loc[S.index[0], "bundle_id"] = "gut-assembly-other-v1.0"
     S.to_csv(os.path.join(assessed, "summaries.tsv"), sep="\t", index=False)
     with pytest.raises(ValueError) as e:
         RF.write_figures(assessed, str(tmp_path / "figs"))

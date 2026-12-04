@@ -17,6 +17,6 @@ says only "assembly" and "read".
 | `s11.yaml` | `checkgm.calibrate` | thresholds of the calibration gate, fixed before any result was seen; no calibration is shipped, the file documents the method |
 | `evaluation_settings.md` | case/control evaluation | the settings of the cross-study classification that are written in the evaluation script itself rather than in a YAML file |
 
-The read-based baseline (`gut-reads-adult-global-v0.2`) carries its own rules inside the bundle
+The read-based baseline (`gut-reads-adult-global-v1.0`, built as v0.2) carries its own rules inside the bundle
 (`normalization/rules.json`: depth bands, CLR delta, mapped-fraction floor, held-out studies, seed) and in its
 `manifest.json`; `docs/bundle_format.md` describes them.

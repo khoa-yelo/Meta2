@@ -6,10 +6,10 @@ range, or missing.
 
 Two pipelines, each with its own baseline:
 
-| pipeline | measurement | released baseline |
+| pipeline | measurement | baseline (release 1.0) |
 |---|---|---|
-| assembly-based | MGnify pipeline v5.0 | `gut-assembly-adult-global-v0.9-lenient` (2,174 adults, 29 studies) |
-| read-based | MetaPhlAn 3.0.14 (curatedMetagenomicData 3) | `gut-reads-adult-global-v0.3-lenient` (7,448 adults, 36 studies) |
+| assembly-based | MGnify pipeline v5.0 | `gut-assembly-adult-global-v1.0` (1,576 adults, 25 studies) |
+| read-based | MetaPhlAn 3.0.14 (curatedMetagenomicData 3) | `gut-reads-adult-global-v1.0` (6,494 adults, 19 studies) |
 
 ## Installation
 
@@ -43,7 +43,7 @@ checkgm bundles
 Read-based, from a MetaPhlAn 3.0.14 profile (the example ships with the repository):
 
 ```bash
-checkgm assess --bundle gut-reads-adult-global-v0.3-lenient \
+checkgm assess --bundle gut-reads-adult-global-v1.0 \
     --input examples/synthetic_healthy_adult.txt --out example_report
 checkgm score --assessed example_report --out example_report
 cat example_report/report.md
@@ -52,7 +52,7 @@ cat example_report/report.md
 Assembly-based, from a MGnify v5 analysis folder or a pipeline query directory:
 
 ```bash
-checkgm assess --bundle gut-assembly-adult-global-v0.9-lenient --input MGYA00XXXXXX --out mgya_report
+checkgm assess --bundle gut-assembly-adult-global-v1.0 --input MGYA00XXXXXX --out mgya_report
 checkgm score --assessed mgya_report --out mgya_report
 ```
 
@@ -60,7 +60,7 @@ From raw reads (needs Apptainer, a pipeline image from `container/` and its data
 
 ```bash
 checkgm setup db --pipeline read --dest /data/checkgm_dbs/read
-checkgm end-to-end --pipeline read --bundle gut-reads-adult-global-v0.3-lenient --sample S1 \
+checkgm end-to-end --pipeline read --bundle gut-reads-adult-global-v1.0 --sample S1 \
     --r1 S1_1.fastq.gz --r2 S1_2.fastq.gz --dbs /data/checkgm_dbs/read \
     --image container/checkgm_read.sif --out S1_run
 ```

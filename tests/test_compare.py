@@ -17,7 +17,7 @@ from checkgm import compare as cmp
 from test_checkgm import make_bundle
 from test_healthscore import write_assessment
 
-BID = "gut-reads-test-v0.2-lenient"
+BID = "gut-reads-test-v1.0"
 
 
 def ref_table(prev: dict) -> pd.DataFrame:

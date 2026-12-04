@@ -110,29 +110,23 @@ def stub_container(tmp_path, body, name="fetch_dbs_read.sh"):
 # --------------------------------------------------------------------------------------------- recorded figures
 
 def test_recorded_bundle_figures_match_the_release():
-    """The recorded bundles, with the bytes and sha256 of release/RELEASE.json and the README download table."""
-    assert set(setup_data.BUNDLES) == {"gut-assembly-adult-global-v0.9-lenient", "gut-reads-adult-global-v0.3-lenient",
-                                       "gut-assembly-adult-global-v0.8-lenient", "gut-assembly-adult-global-v0.8-strict",
-                                       "gut-reads-adult-global-v0.2-lenient", "gut-reads-adult-global-v0.2-strict"}
-    b = setup_data.BUNDLES["gut-reads-adult-global-v0.3-lenient"]
-    assert (b["bytes"], b["sha256"]) == (64913733, "57e9b9e2fb4b8631684c92d666b6819f5b5d969f182c5de3e21fae0f1b652480")
-    a = setup_data.BUNDLES["gut-assembly-adult-global-v0.9-lenient"]
-    assert (a["bytes"], a["sha256"]) == (54649254, "8c310c59292716e93c8d407c6440e15986504efc736e390a94e7a4643a4ab7b7")
-    b = setup_data.BUNDLES["gut-reads-adult-global-v0.2-lenient"]
-    assert (b["bytes"], b["sha256"]) == (64799615, "ab6b82bdc62b72dcfa860ea2dbf0e7d6e750c8058723721c3b2e7f25415b5c0e")
-    a = setup_data.BUNDLES["gut-assembly-adult-global-v0.8-lenient"]
-    assert (a["bytes"], a["sha256"]) == (54519283, "0d31c959dad8ff7607afc0f2baaf04bc2d7e419cdf1dc5617d4ad3eb229d90f8")
+    """The recorded bundles of release 1.0, with the bytes and sha256 of release/RELEASE.json."""
+    assert set(setup_data.BUNDLES) == {"gut-assembly-adult-global-v1.0", "gut-reads-adult-global-v1.0"}
+    a = setup_data.BUNDLES["gut-assembly-adult-global-v1.0"]
+    assert (a["bytes"], a["sha256"]) == (54169052, "b1fae14a218ca90c9c0320e6382ae7c4f9c825a9ccb2b1a6555f509e36eaacfd")
+    b = setup_data.BUNDLES["gut-reads-adult-global-v1.0"]
+    assert (b["bytes"], b["sha256"]) == (64800386, "914f8e5039c177962eeb5e47e8c8883300f9c60ef7e49e74890a48cbf7f4e0f2")
     assert all(len(v["sha256"]) == 64 for v in setup_data.BUNDLES.values())
-    # The default is the released (pooled) lenient pair; the strict tier is rebuilt, so it cannot be a default.
-    assert setup_data.DEFAULT_BUNDLES == ("gut-assembly-adult-global-v0.9-lenient", "gut-reads-adult-global-v0.3-lenient")
-    assert not any(setup_data.BUNDLES[n]["default"] for n in setup_data.BUNDLES if "strict" in n)
+    # One baseline per pipeline, both deposited and both fetched by default.
+    assert setup_data.DEFAULT_BUNDLES == ("gut-assembly-adult-global-v1.0", "gut-reads-adult-global-v1.0")
+    assert all(v["deposited"] and v["default"] for v in setup_data.BUNDLES.values())
 
 
 def test_plan_without_a_pipeline_is_the_bundles_alone():
     rows = setup_data.plan()
     assert [r["item"] for r in rows] == list(setup_data.DEFAULT_BUNDLES)
     assert all(r["kind"] == "bundle" and r["n_files"] == 1 for r in rows)
-    assert sum(r["download_bytes"] for r in rows) == 54649254 + 64913733
+    assert sum(r["download_bytes"] for r in rows) == 54169052 + 64800386
     assert setup_data.DOI in rows[0]["source"] and "not public" in rows[0]["note"]
 
 
@@ -157,13 +151,12 @@ def test_plan_rejects_an_unknown_pipeline():
 
 def test_select_takes_ids_and_profile_types():
     assert setup_data.select(None) == list(setup_data.DEFAULT_BUNDLES)
-    assert setup_data.select("gut-reads-adult-global-v0.2-strict") == ["gut-reads-adult-global-v0.2-strict"]
-    assert setup_data.select("reads") == setup_data.select("read") == ["gut-reads-adult-global-v0.3-lenient"]
-    assert setup_data.select(["assembly", "assembly"]) == ["gut-assembly-adult-global-v0.9-lenient"]
-    assert setup_data.select("gut-assembly-adult-global-v0.8-lenient") == ["gut-assembly-adult-global-v0.8-lenient"]
+    assert setup_data.select("gut-reads-adult-global-v1.0") == ["gut-reads-adult-global-v1.0"]
+    assert setup_data.select("reads") == setup_data.select("read") == ["gut-reads-adult-global-v1.0"]
+    assert setup_data.select(["assembly", "assembly"]) == ["gut-assembly-adult-global-v1.0"]
     with pytest.raises(ValueError) as e:
-        setup_data.select("gut-reads-adult-global-v0.2-lenieint")
-    assert "unknown bundle" in str(e.value) and "gut-reads-adult-global-v0.2-lenient" in str(e.value)
+        setup_data.select("gut-reads-adult-global-v1.0-typo")
+    assert "unknown bundle" in str(e.value) and "gut-reads-adult-global-v1.0" in str(e.value)
 
 
 # --------------------------------------------------------------------------------------------- bundles()
@@ -173,7 +166,7 @@ def test_dry_run_transfers_nothing_and_needs_no_network(tmp_path, monkeypatch, c
     dest = tmp_path / "bundles"
     r = setup_data.bundles(str(dest), dry_run=True)
     assert r["dry_run"] and not dest.exists()
-    assert r["total_bytes"] == 54649254 + 64913733
+    assert r["total_bytes"] == sum(b["bytes"] for b in setup_data.BUNDLES.values()) == 54169052 + 64800386
     assert all(row["action"] == "would download" and row["verified"] is False for row in r["bundles"])
     assert capsys.readouterr() == ("", "")
 
@@ -306,12 +299,16 @@ def test_a_record_whose_file_is_a_different_build_is_refused_before_downloading(
     assert "different build" in str(e.value) and not (tmp_path / "bundles" / (name + ".tar.gz")).exists()
 
 
-def test_a_record_missing_the_strict_tier_says_it_is_rebuilt(tmp_path, monkeypatch, server):
+def test_a_bundle_that_is_not_deposited_says_it_is_rebuilt(tmp_path, monkeypatch, server):
+    # No shipped bundle is undeposited in release 1.0, so the case is exercised with a registered stand-in.
+    name = "gut-reads-test-v9.9-rebuilt"
+    monkeypatch.setitem(setup_data.BUNDLES, name, {"bytes": 1, "unpacked_bytes": 1, "sha256": "0" * 64, "profile_type": "reads",
+                                                   "tier": "strict", "deposited": False, "default": False})
     (server.root / "record_23181418.json").write_text(json.dumps(
-        {"files": [{"key": "gut-reads-adult-global-v0.2-lenient.tar.gz", "links": {"content": server.base + "x"}}]}))
+        {"files": [{"key": "gut-reads-adult-global-v1.0.tar.gz", "links": {"content": server.base + "x"}}]}))
     monkeypatch.setattr(setup_data, "ZENODO_RECORD_API", server.base + "record_{rid}.json")
     with pytest.raises(ValueError) as e:
-        setup_data.bundles(str(tmp_path / "bundles"), only="gut-reads-adult-global-v0.2-strict")
+        setup_data.bundles(str(tmp_path / "bundles"), only=name)
     assert "not deposited" in str(e.value) and "docs/rebuild.md" in str(e.value)
 
 

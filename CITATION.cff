@@ -3,7 +3,7 @@ cff-version: 1.2.0
 # page or DOI details will change on acceptance. Cite the repository until then.
 message: "If you use checkgm, please cite the paper below. It is not yet published, so cite this repository meanwhile."
 title: "checkgm: an adult reference baseline for gut metagenome analysis"
-version: 0.8.2
+version: 1.0.0
 license: MIT
 repository-code: "https://github.com/khoa-yelo/checkGM"
 authors:

@@ -49,7 +49,7 @@ def make_pool(n: int = 60, seed: int = 3):
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     samples, layers, norm = make_pool()
-    out = os.path.join(str(tmp_path_factory.mktemp("bundles")), "gut-assembly-test-v0.8-lenient")
+    out = os.path.join(str(tmp_path_factory.mktemp("bundles")), "gut-assembly-test-v1.0")
     spec = {"percentiles": GRID, "min_detected_for_percentiles": 5, "bootstrap_n": 0, "band_layers": [], "gene_layers": [],
             "detection_floor": 0.0, "landscape": {"layer": "taxonomy_family", "n_components": 3, "min_prevalence": 0.1, "k_neighbors": 5}}
     build(out, samples, layers, spec, {"profile_type": "assembly", "reference_key": {"body_site": "Gut", "stratum": "adult-global"},

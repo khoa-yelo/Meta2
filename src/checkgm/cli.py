@@ -120,7 +120,7 @@ def check_bundle_type(bundle: str, cmd: str, required: str | None = None) -> dic
 
 
 def bundle_series(bundle_id: str) -> str | None:
-    """The series part of a bundle id (`gut-reads-adult-global-v0.2-lenient` -> '0.2'), or None when the id has no v<major.minor>."""
+    """The series part of a bundle id (`gut-reads-adult-global-v1.0` -> '1.0'), or None when the id has no v<major.minor>."""
     m = re.search(r"-v(\d+\.\d+)(?:-|$)", bundle_id or "")
     return m.group(1) if m else None
 

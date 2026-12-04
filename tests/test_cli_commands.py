@@ -170,7 +170,7 @@ def test_every_public_command_has_help_and_appears_in_the_top_level_help():
         assert run(["setup", target, "--help"]).returncode == 0, target
 
 
-@pytest.mark.skipif(not os.path.isdir("/home/classes/bios/270/khoa/meta2/project/refs/gut-reads-adult-global-v0.2-lenient"),
+@pytest.mark.skipif(not os.path.isdir("/home/classes/bios/270/khoa/meta2/project/refs/gut-reads-adult-global-v1.0"),
                     reason="needs the real read-based baseline, which is not redistributed with the source")
 def test_score_does_not_warn_on_an_ordinary_sample(tmp_path):
     """The quiet side of the threshold above, on the real baseline and the README's own example: this profile carries
@@ -179,7 +179,7 @@ def test_score_does_not_warn_on_an_ordinary_sample(tmp_path):
     refs = "/home/classes/bios/270/khoa/meta2/project/refs"
     out = tmp_path / "assessed"
     env = {"CHECKGM_BUNDLES": refs}
-    a = run(["assess", "--bundle", "gut-reads-adult-global-v0.2-lenient", "--input", "examples/synthetic_healthy_adult.txt",
+    a = run(["assess", "--bundle", "gut-reads-adult-global-v1.0", "--input", "examples/synthetic_healthy_adult.txt",
              "--reads-tsv", "examples/reads.tsv", "--out", out, "--no-figures"], env)
     assert a.returncode == 0, a.stderr
     r = run(["score", "--assessed", out, "--out", tmp_path / "hs"], env)

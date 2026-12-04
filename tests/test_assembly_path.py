@@ -42,7 +42,7 @@ def write_backbone(bb: str):
 def make_bundle(root: str, seed: int = 0) -> str:
     """A tiny assembly-based bundle: features built with checkgm.build_reference from a synthetic pool, plus normalization/."""
     rng = np.random.default_rng(seed)
-    out = os.path.join(root, "gut-assembly-test-v0.8-lenient")
+    out = os.path.join(root, "gut-assembly-test-v1.0")
     n = 36
     samples = pd.DataFrame({"sample_id": [f"P{i:03d}" for i in range(n)], "study": [f"PRJ{i % 3}" for i in range(n)],
                             "band": [("low", "medium", "high")[i % 3] for i in range(n)]})

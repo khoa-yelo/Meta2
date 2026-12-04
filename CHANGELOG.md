@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.0 (2026-12-04)
+
+First release. One baseline per pipeline, named without a tier:
+
+- `gut-assembly-adult-global-v1.0`: 1,576 healthy adults, 25 MGnify v5 studies (54,169,052 bytes, sha256 `b1fae14a218ca90c9c0320e6382ae7c4f9c825a9ccb2b1a6555f509e36eaacfd`). Built during
+  development as `gut-assembly-adult-global-v0.8-lenient` without the study PRJEB49206.
+- `gut-reads-adult-global-v1.0`: 6,494 healthy adults, 19 curatedMetagenomicData 3 studies (64,800,386 bytes, sha256
+  `914f8e5039c177962eeb5e47e8c8883300f9c60ef7e49e74890a48cbf7f4e0f2`). Built during development as `gut-reads-adult-global-v0.2-lenient`.
+
+No statistic was recomputed: 40 query samples per pipeline score identically against the v1.0 bundle and the build it was
+packaged from. `checkgm setup bundles` installs these two; the v0.x series are no longer registered and assessing
+against one prints the superseded warning. The shipped assembly checkGM-WI model and its healthy reference were refitted
+on the 1,576-adult baseline (C = 0.1, 853 non-zero of 6,551 features); the read model is unchanged (103 features).
+
 ## Repository refactor (2026-11-29)
 
 - The repository was renamed from Meta2 to **checkGM** and the tool moved from the `checkgm/` subfolder to the

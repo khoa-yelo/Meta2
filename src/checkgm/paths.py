@@ -1,7 +1,7 @@
 """Locating reference bundles.
 
 A bundle argument on the command line is either a path to a bundle directory (one containing manifest.json) or a bundle id such
-as ``gut-reads-adult-global-v0.2-lenient``. Ids are looked up in the directories listed in the environment variable
+as ``gut-reads-adult-global-v1.0``. Ids are looked up in the directories listed in the environment variable
 ``CHECKGM_BUNDLES`` (colon-separated, like PATH). Nothing here depends on where the package was developed.
 """
 from __future__ import annotations
@@ -11,8 +11,8 @@ import re
 
 ENV_VAR = "CHECKGM_BUNDLES"
 LEGACY_ENV_VAR = "REFMB_BUNDLES"   # the name used before the tool was renamed; still read, so existing setups keep working
-DEFAULT_ASSEMBLY_VERSION = "0.8"   # current assembly-based bundle series
-DEFAULT_READS_VERSION = "0.2"      # current read-based bundle series
+DEFAULT_ASSEMBLY_VERSION = "1.0"   # current assembly-based bundle series
+DEFAULT_READS_VERSION = "1.0"      # current read-based bundle series
 
 
 def bundle_dirs() -> list[str]:

@@ -55,8 +55,8 @@ mysample/
 ```
 
 ```bash
-checkgm normalize --bundle gut-assembly-adult-global-v0.8-lenient --query mysample --out mysample_norm
-checkgm score     --bundle gut-assembly-adult-global-v0.8-lenient --normalized mysample_norm --out mysample_report
+checkgm normalize --bundle gut-assembly-adult-global-v1.0 --query mysample --out mysample_norm
+checkgm score     --bundle gut-assembly-adult-global-v1.0 --normalized mysample_norm --out mysample_report
 ```
 
 This is the first version of the format (it has not changed since the container was validated); a later change would be

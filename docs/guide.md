@@ -10,16 +10,16 @@ pipeline together with its own baseline.
 
 | pipeline | measurement | reference baseline (bundle) | reference pool | layers scored |
 |---|---|---|---|---|
-| **assembly-based** | reproduces MGnify pipeline v5.0 (metaSPAdes/MEGAHIT, Prodigal + FragGeneScan, DIAMOND vs UniRef90, eggNOG-mapper KO, Pfam, KOfam, KEGG module completeness) | released: `gut-assembly-adult-global-v0.9-lenient`; evaluation: `gut-assembly-adult-global-v0.8-{lenient,strict}` | v0.9: 2,174 healthy adults, 29 studies (v0.8: 1,941, 26) | family, genus, KO (eggNOG), KO (KOfam), Pfam, KEGG module |
-| **read-based** | reproduces curatedMetagenomicData 3 (MetaPhlAn 3.0.14, marker database mpa_v30_CHOCOPhlAn_201901; optional HUMAnN 3) | released: `gut-reads-adult-global-v0.3-lenient`; evaluation: `gut-reads-adult-global-v0.2-{lenient,strict}` | v0.3: 7,448 healthy adults, 36 studies (v0.2: 6,494, 19; 6,323 distinct specimens: see below) | family, genus, species; KO and pathway when HUMAnN 3 tables are given |
+| **assembly-based** | reproduces MGnify pipeline v5.0 (metaSPAdes/MEGAHIT, Prodigal + FragGeneScan, DIAMOND vs UniRef90, eggNOG-mapper KO, Pfam, KOfam, KEGG module completeness) | `gut-assembly-adult-global-v1.0` | 1,576 healthy adults, 25 studies | family, genus, KO (eggNOG), KO (KOfam), Pfam, KEGG module |
+| **read-based** | reproduces curatedMetagenomicData 3 (MetaPhlAn 3.0.14, marker database mpa_v30_CHOCOPhlAn_201901; optional HUMAnN 3) | `gut-reads-adult-global-v1.0` | 6,494 healthy adults, 19 studies | family, genus, species; KO and pathway when HUMAnN 3 tables are given |
 
 A *bundle* is a directory of summary statistics (per-feature prevalence and percentile grids, a PCA landscape of the
-reference) with the normalization rules the reference was built with. It contains no sample-level data. Each baseline
-comes in two variants, of which the **standard baseline** (bundle name `lenient`) is used throughout and is the one to
-start with. The **strict baseline** serves as a sensitivity analysis. Where the standard tier keeps a sample whose
-health status was never recorded, the strict tier requires the health label itself, and that requirement bites, health
-status being stated for only 64 % of gut samples. Reported antibiotic use, age above 65, BMI outside 18.5-30 and
-pregnancy are excluded on top of it (`docs/configs/inclusion.yaml`).
+reference) with the normalization rules the reference was built with. It contains no sample-level data. A healthy adult is a
+sample carrying a healthy or control label, or no contradicting label, from a donor not recorded as diseased or under
+treatment (the *standard* definition, `lenient` in `docs/configs/inclusion.yaml`). Release 1.0 ships that baseline
+only. A *strict* variant, which requires the health label itself and excludes reported antibiotic use, age above 65,
+BMI outside 18.5-30 and pregnancy, was used during development as a sensitivity analysis and can be rebuilt from the
+same configuration (`docs/rebuild.md`).
 
 One fact about the read-based pool is worth stating next to its size. 342 of its 6,494 samples are 171 pairs in which
 the same specimen was deposited twice in curatedMetagenomicData 3, as LeChatelierE_2013 and as NielsenHB_2014, two
@@ -49,7 +49,7 @@ Apptainer (or Singularity), a pipeline image and that pipeline's databases ([Fro
 ```bash
 python3 -m venv checkgm-env && source checkgm-env/bin/activate
 pip install "git+https://github.com/khoa-yelo/checkGM.git"
-checkgm --version          # checkgm 0.8.2
+checkgm --version          # checkgm 1.0.0
 ```
 
 **Or from source**, which also gives the example files, the container recipes and the tests:
@@ -84,55 +84,35 @@ checkgm bundles            # one line per installed bundle: id, assembly|reads, 
 ```
 
 `setup bundles` copies or downloads each archive, verifies it against the SHA-256 recorded in the package (the table
-below), unpacks it under `--dest` and skips what is already present and correct. By default it fetches the two released
-baselines, `gut-assembly-adult-global-v0.9-lenient` and `gut-reads-adult-global-v0.3-lenient` (about 120 MB together);
-`--only assembly`, `--only read` or `--only <bundle id>` (repeatable) narrows or changes the selection, which is how an
-evaluation bundle (v0.8 / v0.2) is fetched. Without `--url` the command resolves the reserved DOI, which fails with an
-explanatory message for as long as the record is unpublished; once it is public the same command works without `--url`.
-`--bundle` accepts either a bundle id looked up under `$CHECKGM_BUNDLES` or the path of an unpacked bundle directory,
-so an archive can also be verified and unpacked by hand:
+below), unpacks it under `--dest` and skips what is already present and correct. It fetches the two baselines of
+release 1.0, `gut-assembly-adult-global-v1.0` and `gut-reads-adult-global-v1.0` (about 119 MB together); `--only assembly` or `--only read` narrows the selection. Without
+`--url` the command resolves the reserved DOI, which fails with an explanatory message for as long as the record is
+unpublished; once it is public the same command works without `--url`. `--bundle` accepts either a bundle id looked up
+under `$CHECKGM_BUNDLES` or the path of an unpacked bundle directory, so an archive can also be verified and unpacked
+by hand:
 
 ```bash
 mkdir -p ~/checkgm-bundles && cd ~/checkgm-bundles
-# obtain gut-reads-adult-global-v0.3-lenient.tar.gz into this directory first: there is no public URL yet (see above)
-sha256sum -c <<< "57e9b9e2fb4b8631684c92d666b6819f5b5d969f182c5de3e21fae0f1b652480  gut-reads-adult-global-v0.3-lenient.tar.gz"
-tar xzf gut-reads-adult-global-v0.3-lenient.tar.gz
+# obtain gut-reads-adult-global-v1.0.tar.gz into this directory first: there is no public URL yet (see above)
+sha256sum -c <<< "914f8e5039c177962eeb5e47e8c8883300f9c60ef7e49e74890a48cbf7f4e0f2  gut-reads-adult-global-v1.0.tar.gz"
+tar xzf gut-reads-adult-global-v1.0.tar.gz
 export CHECKGM_BUNDLES=~/checkgm-bundles
 ```
 
-The table is what a request to the authors should yield, so that whatever arrives can be checked. The prepared
-deposit's file list (`release/zenodo.json`) holds the four standard-tier archives (v0.9, v0.3, v0.8, v0.2), the image and
-`RELEASE.json`; the strict-tier archives are not on it (they are rebuilt from the archived configuration,
-`docs/rebuild.md`) and neither are the pool lists:
+The files of release 1.0:
 
 | file | bytes | sha256 |
 |---|---:|---|
-| `gut-assembly-adult-global-v0.9-lenient.tar.gz` (**released** assembly-based baseline, pooled) | 54,649,254 | `8c310c59292716e93c8d407c6440e15986504efc736e390a94e7a4643a4ab7b7` |
-| `gut-reads-adult-global-v0.3-lenient.tar.gz` (**released** read-based baseline, pooled) | 64,913,733 | `57e9b9e2fb4b8631684c92d666b6819f5b5d969f182c5de3e21fae0f1b652480` |
-| `gut-assembly-adult-global-v0.8-lenient.tar.gz` (assembly-based baseline used for the paper's evaluation) | 54,519,283 | `0d31c959dad8ff7607afc0f2baaf04bc2d7e419cdf1dc5617d4ad3eb229d90f8` |
-| `gut-assembly-adult-global-v0.8-strict.tar.gz` (strict) | 54,318,945 | `ddffa36865e3c971b93a826bf47694f72809f935f637a20955bdb9bab363bd5c` |
-| `gut-reads-adult-global-v0.2-lenient.tar.gz` (read-based baseline used for the paper's evaluation) | 64,799,615 | `ab6b82bdc62b72dcfa860ea2dbf0e7d6e750c8058723721c3b2e7f25415b5c0e` |
-| `gut-reads-adult-global-v0.2-strict.tar.gz` (strict) | 64,771,253 | `4742e992125786a8286b030510dd6c45e727fd29620a7e6d4ae5588eaefb8734` |
+| `gut-assembly-adult-global-v1.0.tar.gz` (assembly-based baseline) | 54,169,052 | `b1fae14a218ca90c9c0320e6382ae7c4f9c825a9ccb2b1a6555f509e36eaacfd` |
+| `gut-reads-adult-global-v1.0.tar.gz` (read-based baseline) | 64,800,386 | `914f8e5039c177962eeb5e47e8c8883300f9c60ef7e49e74890a48cbf7f4e0f2` |
 | `checkgm_assembly.sif` (the assembly-based pipeline image, Apptainer) | 783,478,784 | `e7b0de48eef988a8d9f420918a90da89e1315637850ada6fe93d037e890075a6` |
-| `pool_gut-assembly-adult-global-v0.8-lenient.tsv` (1,941 public accessions: study, MGnify analysis and assembly, ENA runs, sample, BioSample, size class) | 169,843 | `a1b3ca2bfda3261b74c9c8fad05c1a0fa1c469866c31e956f2dec1c00aaa79b7` |
-| `pool_gut-assembly-adult-global-v0.8-strict.tsv` (1,588 accessions) | 136,627 | `75889428751fa5fdb623dc917572325639d00fb0c28ea1ff721bbc81d070a5fe` |
-| `heldout_healthy_gut-assembly-adult-global-v0.8.tsv` (233 accessions of the three healthy cohorts kept out for validation) | 29,678 | `45e26202d15b20ddca3c4aac2714ed205b15719bab74168190976df81d777de7` |
-| `pool_gut-reads-adult-global-v0.2-lenient.tsv` (6,494 curatedMetagenomicData 3 sample ids with NCBI run accessions where cMD3 records them, depth band) | 468,292 | `095d7747f8d02ae00f1af07c006c102430f6234b5cb9f35cb9b032eb32ba4b90` |
-| `pool_gut-reads-adult-global-v0.2-strict.tsv` (6,235 sample ids) | 440,077 | `e20d399da81a7bf805885a421615d9fb53b13a92feba918d84f4f8309d9ee762` |
-| `heldout_healthy_gut-reads-adult-global-v0.2.tsv` (317 sample ids of the three held-out healthy cohorts) | 24,269 | `033dc67590bd77bcaa9730294d451ee0c4e5c86006566591cc2b1f078f578473` |
 
-**Released vs evaluation baselines.** After the evaluation, the released baselines were rebuilt from every eligible
-healthy adult ("released after evaluation; pooled"): assembly v0.9 adds the three held-out calibration cohorts (233
-adults) to v0.8; read v0.3 adds the three held-out cohorts (317) and the adult controls of the case/control studies (637;
-30 GuptaA_2019 controls that are the same specimens as DhakanDB_2019 pool samples are not added) to v0.2. Builder,
-parameters and normalization are unchanged, and each bundle's `provenance/release_change.yaml` records what changed.
-`checkgm setup bundles` fetches v0.9 / v0.3 by default. The paper's evaluation (held-out calibration, leave-one-study-out,
-case/control benchmark) was run on v0.8 / v0.2, which stay available by name; since nothing healthy is held out of
-v0.9 / v0.3, their calibration is a leave-one-study-out check (median fraction outside per study 5.2 % assembly
-families, 5.2 % read families).
-
-Earlier bundle versions (assembly v0.7 and below, reads v0.1) are superseded and should not be used. The pool lists
-hold public identifiers only (no measurements); `docs/bundle_format.md` describes them.
+**What release 1.0 contains.** One baseline per pipeline, and they are the baselines the paper evaluates. The
+assembly-based baseline holds 1,576 healthy adults from 25 studies and the read-based baseline 6,494 from 19. During
+development these were built under working names (`gut-assembly-adult-global-v0.8-lenient` without the study
+PRJEB49206, and `gut-reads-adult-global-v0.2-lenient`); each bundle's `manifest.json` and `provenance/release.yaml`
+record that name, and no statistic was recomputed for the release: scores from a v1.0 bundle are identical to scores
+from the build it was packaged from. Development series (v0.x) are superseded; assessing against one prints a warning.
 
 ## Quick start
 
@@ -147,7 +127,7 @@ The input is a MetaPhlAn 3 profile made with MetaPhlAn 3.0.14 and the marker dat
 this baseline). The example profile lives in the repository, so run this from the root of a clone:
 
 ```bash
-checkgm assess --bundle gut-reads-adult-global-v0.3-lenient \
+checkgm assess --bundle gut-reads-adult-global-v1.0 \
     --input examples/synthetic_healthy_adult.txt --out example_report
 cat example_report/report.md
 checkgm score --assessed example_report --out example_report      # writes example_report/health_score.tsv
@@ -165,8 +145,8 @@ reads, with 28, 56 and 102 features assessed and 186 score rows in total. On eve
 outside the reference range is 0.000 and no layer shows a significant excess, as it must be for a profile sitting at
 the reference medians. No feature is listed as expected but missing: that call is made only for a feature carried by at
 least 97.5 % of healthy adults in the same depth band (the same 2.5 % tail that bounds the range), and the most widely
-carried family the synthetic profile lacks, Coprobacillaceae, is carried by 66 % of them. `score` reports a checkGM-WI
-of 0.331, at healthy percentile 25.5. `assess` takes about 16 s of wall time on one CPU core, nearly all of it loading
+carried family the synthetic profile lacks, Coprobacillaceae, is carried by 76 % of them. `score` reports a checkGM-WI
+of 0.362, at healthy percentile 26.2. `assess` takes about 16 s of wall time on one CPU core, nearly all of it loading
 the bundle; several profiles can be given to one `--input`. A real sample has a few features in the tails; the
 held-out healthy cohorts of `docs/validation.md` show what that looks like. If you have HUMAnN 3 tables for the same
 sample, add `--humann-genefamilies S_genefamilies.tsv --humann-pathabundance S_pathabundance.tsv` to score the KO and
@@ -181,7 +161,7 @@ its MGYA accession, holding the `*_annotations.gff.bgz`, `*_diamond.tsv.gz`, `*_
 files), or a *query directory* written by the assembly pipeline container (`docs/query_format.md`):
 
 ```bash
-checkgm assess --bundle gut-assembly-adult-global-v0.9-lenient --input MGYA00XXXXXX --out mgya_report
+checkgm assess --bundle gut-assembly-adult-global-v1.0 --input MGYA00XXXXXX --out mgya_report
 cat mgya_report/report.md
 checkgm score --assessed mgya_report --out mgya_report            # writes mgya_report/health_score.tsv
 ```
@@ -281,7 +261,7 @@ or set `CHECKGM_CONTAINER=/path/to/checkgm/container`.
   cd container && apptainer build checkgm_read.sif checkgm_read.def
   checkgm setup db --pipeline read --dest /data/checkgm_dbs/read --dry-run     # 0.4 GB download, about 3 GB on disk
   checkgm setup db --pipeline read --dest /data/checkgm_dbs/read
-  checkgm end-to-end --pipeline read --bundle gut-reads-adult-global-v0.3-lenient --sample S1 \
+  checkgm end-to-end --pipeline read --bundle gut-reads-adult-global-v1.0 --sample S1 \
       --r1 S1_1.fastq.gz --r2 S1_2.fastq.gz --dbs /data/checkgm_dbs/read \
       --image container/checkgm_read.sif --out S1_run
   ```
@@ -299,7 +279,7 @@ or set `CHECKGM_CONTAINER=/path/to/checkgm/container`.
   cd container && apptainer build checkgm_assembly.sif checkgm_assembly.def   # only if the image was not obtained
   checkgm setup db --pipeline assembly --dest /data/checkgm_dbs/assembly --dry-run   # about 90 GB download, 170 GB on disk
   checkgm setup db --pipeline assembly --dest /data/checkgm_dbs/assembly
-  checkgm end-to-end --pipeline assembly --bundle gut-assembly-adult-global-v0.9-lenient --sample S1 \
+  checkgm end-to-end --pipeline assembly --bundle gut-assembly-adult-global-v1.0 --sample S1 \
       --r1 S1_1.fastq.gz --r2 S1_2.fastq.gz --dbs /data/checkgm_dbs/assembly \
       --image /path/to/checkgm_assembly.sif --threads 16 --mem-gb 128 --out S1_run
   ```
@@ -314,8 +294,8 @@ or set `CHECKGM_CONTAINER=/path/to/checkgm/container`.
   default to the image named `checkgm_assembly.sif` or `checkgm_read.sif` in a directory listed in `$CHECKGM_IMAGES`, and to
   `$CHECKGM_DBS`.
 - **Scoring-only image:** `container/Dockerfile` installs just the package, and is built from this directory with
-  `podman build -t checkgm:0.8.2 -f container/Dockerfile .` (the tag has to be lowercase, which both podman and docker
-  insist on). Its entrypoint is the installed `checkgm` console script, so `podman run checkgm:0.8.2 --help` prints
+  `podman build -t checkgm:1.0.0 -f container/Dockerfile .` (the tag has to be lowercase, which both podman and docker
+  insist on). Its entrypoint is the installed `checkgm` console script, so `podman run checkgm:1.0.0 --help` prints
   the command list.
 
 ## Comparing two groups
@@ -352,6 +332,11 @@ All samples must have been assessed against the same baseline, which `--bundle` 
 q = 4 × 10⁻¹³).
 
 ## What has been validated, and what has not
+
+> **Note for release 1.0.** The figures in this section were produced during development, on the builds named
+> v0.8 (assembly) and v0.2 (read). The read-based baseline of release 1.0 is the v0.2 build unchanged, so its figures
+> stand. The assembly-based baseline of release 1.0 is the v0.8 build without the study PRJEB49206, so the assembly
+> figures below differ slightly from those of the release; the paper reports the figures of release 1.0.
 
 The numbers below come from the validation runs that `docs/validation.md` describes report by report. The verbatim
 report files are no longer kept in the tree; they are preserved at tag `meta2-layout-final` under

@@ -104,7 +104,7 @@ the installed package and with the pre-packaging code gives identical `scores.pa
 ## 6. Run time of the scoring step
 
 Measured once with `/usr/bin/time -v` on the README example (`checkgm run-metaphlan` on `examples/synthetic_healthy_adult.txt`,
-102 species, against `gut-reads-adult-global-v0.2-lenient`, writing scores, summaries and report): wall time 16.2 s,
+102 species, against `gut-reads-adult-global-v1.0` (built as v0.2), writing scores, summaries and report): wall time 16.2 s,
 105 % of one CPU, 2.8 GB peak resident memory (most of it the NCBI backbone of the bundle), on an AMD EPYC 7742 host
 with Python 3.12.14, pandas 3.0.6, numpy 2.5.3 and pyarrow 25.0.0, from a warm file cache. Scoring an assembly-based test set of two MGnify analyses
 (18,675 score rows) took about 2 s in the same setting; normalizing a query directory took about 19 s. These are single

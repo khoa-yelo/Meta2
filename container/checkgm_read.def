@@ -38,5 +38,5 @@ From: mambaorg/micromamba:1.5.8
     Run one sample (both mates as unpaired reads, no read QC, as curatedMetagenomicData 3 did):
         apptainer run --bind /data/mpa3_db:/dbs,/data/checkgm_bundles:/bundles,$PWD:/work checkgm_read.sif \
             --sample S1 --r1 /work/S1_1.fq.gz --r2 /work/S1_2.fq.gz --dbs /dbs \
-            --bundle gut-reads-adult-global-v0.2-lenient --out /work/S1 --threads 8
+            --bundle gut-reads-adult-global-v1.0 --out /work/S1 --threads 8
     Output: /work/S1/S1.txt (MetaPhlAn profile), S1.reads.tsv, and score/ with scores.parquet, summaries.tsv, report.md.

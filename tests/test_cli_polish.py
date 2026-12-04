@@ -35,16 +35,17 @@ def test_missing_calibration_fails_before_anything_is_written(bundle, tmp_path):
 
 
 def test_superseded_series_warns_and_still_scores(bundle, tmp_path):
-    old = tmp_path / "gut-reads-test-v0.1-lenient"; shutil.copytree(bundle, old)
+    old = tmp_path / "gut-reads-test-v0.2-lenient"; shutil.copytree(bundle, old)
     m = json.load(open(old / "manifest.json")); m["bundle_id"] = old.name; json.dump(m, open(old / "manifest.json", "w"))
     prof = tmp_path / "S1.txt"; R.write_profile(str(prof))
     r = run("run-metaphlan", "--bundle", str(old), "--input", str(prof), "--out", str(tmp_path / "rep"))
     assert r.returncode == 0, r.stderr
-    assert r.stderr.strip().splitlines() == [f"checkgm: bundle series v0.1 is superseded by v0.2 (bundle '{old.name}'); results from it are not the validated ones"]
+    assert r.stderr.strip().splitlines() == [f"checkgm: bundle series v0.2 is superseded by v1.0 (bundle '{old.name}'); results from it are not the validated ones"]
     assert (tmp_path / "rep" / "scores.parquet").exists()
     r = run("run-metaphlan", "--bundle", bundle, "--input", str(prof), "--out", str(tmp_path / "rep2"))   # current series: silent
     assert r.returncode == 0 and r.stderr == ""
     assert bundle_series("gut-assembly-adult-global-v0.8-lenient-loso-PRJEB1") == "0.8" and bundle_series("no-version") is None
+    assert bundle_series("gut-assembly-adult-global-v1.0") == "1.0"
 
 
 def test_rejected_profile_emits_no_runtime_warning(bundle):

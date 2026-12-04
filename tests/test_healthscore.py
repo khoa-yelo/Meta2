@@ -45,8 +45,8 @@ def toy_model(p, features=None, **over):
     return p
 
 
-READS = "gut-reads-adult-global-v0.2-lenient"
-ASSEMBLY = "gut-assembly-adult-global-v0.8-lenient"
+READS = "gut-reads-adult-global-v1.0"
+ASSEMBLY = "gut-assembly-adult-global-v1.0"
 
 
 def reads_assessment(tmp_path, name="A"):
